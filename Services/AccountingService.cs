@@ -6,6 +6,11 @@ namespace MiniAccounting.Services;
 
 public record TrialRow(string Code, string Name, AccountType Type, decimal Debit, decimal Credit, decimal Balance);
 public record LedgerRow(DateTime Date, string EntryNo, string Description, decimal Debit, decimal Credit, decimal Running);
+public record IncomeStatement(decimal Revenue, decimal Cogs, decimal GrossProfit,
+    decimal FinRevenue, decimal FinExpense, decimal AdminExpense, decimal NetProfit);
+public record BsRow(string Code, string Name, decimal Amount);
+public record BalanceSheet(List<BsRow> Assets, decimal TotalAssets,
+    List<BsRow> Liabilities, decimal TotalLiab, List<BsRow> Equity, decimal TotalEquity);
 
 public interface IAccountingService
 {
@@ -19,6 +24,10 @@ public interface IAccountingService
     Task<(decimal revenue, decimal expense, decimal cash, decimal receivable, int entries)> DashboardAsync();
     /// <summary>Ghi nhận 1 nghiệp vụ bán hàng: Nợ 131 (phải thu) / Có 511 (doanh thu) + Có 3331 (thuế GTGT).</summary>
     Task<int> PostSaleAsync(string customer, decimal netAmount, decimal vatAmount, string? refNo, string user);
+    Task<IncomeStatement> IncomeStatementAsync(DateTime? from = null, DateTime? to = null);
+    Task<BalanceSheet> BalanceSheetAsync(DateTime? asOf = null);
+    /// <summary>Kết chuyển cuối kỳ qua TK 911: doanh thu/chi phí → 911, lãi/lỗ → 421.</summary>
+    Task<int> PostClosingAsync(string user);
 }
 
 public class AccountingService(AppDbContext db) : IAccountingService
@@ -135,5 +144,112 @@ public class AccountingService(AppDbContext db) : IAccountingService
             ]
         };
         return PostAsync(entry);
+    }
+
+    // Số dư (sumNợ, sumCó) theo từng tài khoản, tính đến ngày asOf.
+    private async Task<Dictionary<string, (decimal d, decimal c)>> BalancesAsync(DateTime? asOf = null)
+    {
+        var q = db.JournalLines.Include(l => l.JournalEntry).AsQueryable();
+        if (asOf.HasValue) q = q.Where(l => l.JournalEntry.Date <= asOf.Value);
+        var lines = await q.ToListAsync();
+        return lines.GroupBy(l => l.AccountCode)
+            .ToDictionary(g => g.Key, g => (g.Sum(x => x.Debit), g.Sum(x => x.Credit)));
+    }
+
+    public async Task<IncomeStatement> IncomeStatementAsync(DateTime? from = null, DateTime? to = null)
+    {
+        var q = db.JournalLines.Include(l => l.JournalEntry).AsQueryable();
+        if (from.HasValue) q = q.Where(l => l.JournalEntry.Date >= from.Value);
+        if (to.HasValue) q = q.Where(l => l.JournalEntry.Date <= to.Value);
+        var lines = await q.ToListAsync();
+        decimal Cr(string p) => lines.Where(l => l.AccountCode.StartsWith(p)).Sum(l => l.Credit - l.Debit); // TK dư Có
+        decimal Dr(string p) => lines.Where(l => l.AccountCode.StartsWith(p)).Sum(l => l.Debit - l.Credit); // TK dư Nợ
+
+        var revenue = Cr("511");
+        var cogs = Dr("632");
+        var gross = revenue - cogs;
+        var finRev = Cr("515");
+        var finExp = Dr("635");
+        var admin = Dr("642");
+        var net = gross + finRev - finExp - admin;
+        return new IncomeStatement(revenue, cogs, gross, finRev, finExp, admin, net);
+    }
+
+    public async Task<BalanceSheet> BalanceSheetAsync(DateTime? asOf = null)
+    {
+        var bal = await BalancesAsync(asOf);
+        var accounts = await db.Accounts.ToListAsync();
+        var byType = accounts.ToDictionary(a => a.Code, a => a);
+
+        var assets = new List<BsRow>();
+        var liab = new List<BsRow>();
+        var equity = new List<BsRow>();
+        decimal pnl = 0;
+
+        foreach (var a in accounts.OrderBy(a => a.Code))
+        {
+            var (d, c) = bal.GetValueOrDefault(a.Code, (0, 0));
+            if (d == 0 && c == 0) continue;
+            switch (a.Type)
+            {
+                case AccountType.Asset: if (d - c != 0) assets.Add(new BsRow(a.Code, a.Name, d - c)); break;
+                case AccountType.Liability: if (c - d != 0) liab.Add(new BsRow(a.Code, a.Name, c - d)); break;
+                case AccountType.Equity: if (c - d != 0) equity.Add(new BsRow(a.Code, a.Name, c - d)); break;
+                case AccountType.Revenue: pnl += c - d; break;
+                case AccountType.Expense: pnl -= d - c; break;
+            }
+        }
+        if (pnl != 0) equity.Add(new BsRow("(LN)", "Lợi nhuận chưa phân phối trong kỳ", pnl));
+
+        return new BalanceSheet(
+            assets, assets.Sum(x => x.Amount),
+            liab, liab.Sum(x => x.Amount),
+            equity, equity.Sum(x => x.Amount));
+    }
+
+    public async Task<int> PostClosingAsync(string user)
+    {
+        var bal = await BalancesAsync();
+        decimal Net(string p, bool creditNormal)
+        {
+            var keys = bal.Keys.Where(k => k.StartsWith(p));
+            return keys.Sum(k => creditNormal ? bal[k].c - bal[k].d : bal[k].d - bal[k].c);
+        }
+
+        var revenue = Net("511", true) + Net("515", true);
+        var expense = Net("632", false) + Net("635", false) + Net("642", false);
+        if (revenue == 0 && expense == 0)
+            throw new InvalidOperationException("Không có doanh thu/chi phí để kết chuyển (có thể đã kết chuyển).");
+
+        int lastId = 0;
+        // 1) Kết chuyển doanh thu → 911
+        if (revenue != 0)
+        {
+            var e = new JournalEntry { Date = DateTime.Today, Description = "Kết chuyển doanh thu xác định KQKD", CreatedBy = user };
+            if (Net("511", true) != 0) e.Lines.Add(new JournalLine { AccountCode = "511", Debit = Net("511", true), Note = "K/c doanh thu" });
+            if (Net("515", true) != 0) e.Lines.Add(new JournalLine { AccountCode = "515", Debit = Net("515", true), Note = "K/c DT tài chính" });
+            e.Lines.Add(new JournalLine { AccountCode = "911", Credit = revenue, Note = "Xác định KQKD" });
+            lastId = await PostAsync(e);
+        }
+        // 2) Kết chuyển chi phí → 911
+        if (expense != 0)
+        {
+            var e = new JournalEntry { Date = DateTime.Today, Description = "Kết chuyển chi phí xác định KQKD", CreatedBy = user };
+            e.Lines.Add(new JournalLine { AccountCode = "911", Debit = expense, Note = "Xác định KQKD" });
+            if (Net("632", false) != 0) e.Lines.Add(new JournalLine { AccountCode = "632", Credit = Net("632", false), Note = "K/c giá vốn" });
+            if (Net("635", false) != 0) e.Lines.Add(new JournalLine { AccountCode = "635", Credit = Net("635", false), Note = "K/c CP tài chính" });
+            if (Net("642", false) != 0) e.Lines.Add(new JournalLine { AccountCode = "642", Credit = Net("642", false), Note = "K/c CP QLKD" });
+            lastId = await PostAsync(e);
+        }
+        // 3) Kết chuyển lãi/lỗ → 421
+        var profit = revenue - expense;
+        if (profit != 0)
+        {
+            var e = new JournalEntry { Date = DateTime.Today, Description = "Kết chuyển lãi/lỗ sau thuế", CreatedBy = user };
+            if (profit > 0) { e.Lines.Add(new JournalLine { AccountCode = "911", Debit = profit, Note = "Lãi" }); e.Lines.Add(new JournalLine { AccountCode = "421", Credit = profit, Note = "LN chưa phân phối" }); }
+            else { e.Lines.Add(new JournalLine { AccountCode = "421", Debit = -profit, Note = "Lỗ" }); e.Lines.Add(new JournalLine { AccountCode = "911", Credit = -profit, Note = "Kết chuyển lỗ" }); }
+            lastId = await PostAsync(e);
+        }
+        return lastId;
     }
 }

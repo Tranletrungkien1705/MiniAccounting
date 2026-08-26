@@ -19,6 +19,19 @@ using (var scope = app.Services.CreateScope())
 
 app.UseStaticFiles();
 app.MapGet("/healthz", () => "ok");
+
+// API nhận bút toán bán hàng từ hệ thống ngoài (MiniDMS) — tự sinh Nợ131/Có511/Có3331.
+app.MapPost("/api/post-sale", async (SaleDto dto, IAccountingService acc) =>
+{
+    if (dto.NetAmount <= 0) return Results.BadRequest(new { error = "netAmount phải > 0" });
+    var id = await acc.PostSaleAsync(string.IsNullOrWhiteSpace(dto.Customer) ? "Khách lẻ" : dto.Customer!,
+        dto.NetAmount, dto.VatAmount, dto.RefNo, "minidms");
+    var e = await acc.GetEntryAsync(id);
+    return Results.Ok(new { id, entryNo = e?.EntryNo });
+});
+
 app.MapControllerRoute(name: "default", pattern: "{controller=Home}/{action=Index}/{id?}");
 
 app.Run();
+
+record SaleDto(string? Customer, decimal NetAmount, decimal VatAmount, string? RefNo);
