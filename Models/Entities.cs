@@ -11,9 +11,10 @@ public enum AccountType
 }
 
 /// <summary>Tài khoản trong hệ thống tài khoản (chart of accounts) — theo TT133.</summary>
-public class Account
+public class Account : IOrgOwned
 {
     public int Id { get; set; }
+    public Guid OrgId { get; set; }
     public string Code { get; set; } = "";       // 111, 131, 511, 3331...
     public string Name { get; set; } = "";
     public AccountType Type { get; set; }
@@ -25,9 +26,10 @@ public class Account
 }
 
 /// <summary>Chứng từ ghi sổ — 1 bút toán kép (tổng Nợ = tổng Có).</summary>
-public class JournalEntry
+public class JournalEntry : IOrgOwned
 {
     public int Id { get; set; }
+    public Guid OrgId { get; set; }
     public string EntryNo { get; set; } = "";
     public DateTime Date { get; set; } = DateTime.Today;
     public string Description { get; set; } = "";
@@ -43,9 +45,10 @@ public class JournalEntry
 }
 
 /// <summary>1 dòng định khoản Nợ/Có trên 1 tài khoản.</summary>
-public class JournalLine
+public class JournalLine : IOrgOwned
 {
     public int Id { get; set; }
+    public Guid OrgId { get; set; }
     public int JournalEntryId { get; set; }
     public string AccountCode { get; set; } = "";
     public decimal Debit { get; set; }
