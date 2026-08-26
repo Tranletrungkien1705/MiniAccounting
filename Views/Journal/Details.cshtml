@@ -1,0 +1,36 @@
+@inject IAccountingService Acc
+@model JournalEntry
+@{
+    ViewData["Title"] = $"Bút toán {Model.EntryNo}";
+    var names = (await Acc.GetAccountsAsync()).ToDictionary(a => a.Code, a => a.Name);
+}
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div><h5 class="fw-bold mb-0"><i class="bi bi-receipt me-2"></i>@Model.EntryNo</h5>
+        <small class="text-muted">@Model.Date.ToString("dd/MM/yyyy") @(Model.RefNo != null ? $"· CT: {Model.RefNo}" : "")</small></div>
+    <a asp-action="Index" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-left me-1"></i>Nhật ký</a>
+</div>
+
+<div class="card mb-3"><div class="card-body">
+    <div class="mb-2"><span class="text-muted small">Diễn giải:</span> <b>@Model.Description</b></div>
+    <table class="table align-middle mb-0">
+        <thead><tr><th>Tài khoản</th><th>Tên tài khoản</th><th class="num">Nợ</th><th class="num">Có</th><th>Diễn giải</th></tr></thead>
+        <tbody>
+            @foreach (var l in Model.Lines)
+            {
+                <tr>
+                    <td class="font-monospace fw-bold">@l.AccountCode</td>
+                    <td>@(names.GetValueOrDefault(l.AccountCode, ""))</td>
+                    <td class="num @(l.Debit > 0 ? "fw-semibold" : "text-muted")">@(l.Debit > 0 ? l.Debit.ToString("N0") : "—")</td>
+                    <td class="num @(l.Credit > 0 ? "fw-semibold" : "text-muted")">@(l.Credit > 0 ? l.Credit.ToString("N0") : "—")</td>
+                    <td class="small text-muted">@l.Note</td>
+                </tr>
+            }
+        </tbody>
+        <tfoot class="fw-bold table-light"><tr>
+            <td colspan="2" class="text-end">Tổng cộng:</td>
+            <td class="num">@Model.TotalDebit.ToString("N0")</td>
+            <td class="num">@Model.TotalCredit.ToString("N0")</td>
+            <td>@if (Model.IsBalanced) { <span class="badge bg-success-subtle text-success">Cân đối</span> }</td>
+        </tr></tfoot>
+    </table>
+</div></div>
