@@ -2,13 +2,21 @@ using Microsoft.EntityFrameworkCore;
 using MiniAccounting.Data;
 using MiniAccounting.Services;
 
+// Npgsql: DateTime (Kind Local/Unspecified) '' timestamp without time zone (khong phai timestamptz)
+AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
+
 var builder = WebApplication.CreateBuilder(args);
 
 var port = Environment.GetEnvironmentVariable("PORT") ?? "8080";
 builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
 
+var conn = Environment.GetEnvironmentVariable("CONNECTION_STRING")
+    ?? builder.Configuration.GetConnectionString("DefaultConnection") ?? "Data Source=miniacc.db";
 builder.Services.AddDbContext<AppDbContext>(o =>
-    o.UseSqlite(builder.Configuration.GetConnectionString("DefaultConnection") ?? "Data Source=miniacc.db"));
+{
+    if (DbUtil.IsPostgres(conn)) o.UseNpgsql(DbUtil.ToNpgsql(conn));
+    else o.UseSqlite(conn);
+});
 builder.Services.AddScoped<IAccountingService, AccountingService>();
 builder.Services.AddControllersWithViews();
 

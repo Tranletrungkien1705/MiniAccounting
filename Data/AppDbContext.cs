@@ -11,6 +11,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
 
     protected override void OnModelCreating(ModelBuilder b)
     {
+        if (Database.IsNpgsql()) b.HasDefaultSchema("miniaccounting");
         b.Entity<Account>(e =>
         {
             e.HasIndex(x => x.Code).IsUnique();
