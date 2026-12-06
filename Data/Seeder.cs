@@ -100,6 +100,6 @@ public static class Seeder
             "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_Accounts_OrgId_Code\" ON miniaccounting.\"Accounts\" (\"OrgId\", \"Code\")",
         };
         foreach (var s in sql)
-            try { await db.Database.ExecuteSqlRawAsync(s); } catch { }
+            try { await db.Database.ExecuteSqlRawAsync(s); } catch (Exception ex) { Serilog.Log.Warning("MigratePostgresAsync skipped step: {Msg}", ex.Message); }
     }
 }

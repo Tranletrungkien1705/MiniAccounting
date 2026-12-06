@@ -58,14 +58,24 @@ public class ApiV1Controller(IAccountingService acc, ICache cache, ITenantContex
             Date = r.Date == default ? DateTime.Today : r.Date, Description = r.Description ?? "", RefNo = r.RefNo, CreatedBy = "api",
             Lines = (r.Lines ?? new()).Where(l => !string.IsNullOrWhiteSpace(l.AccountCode)).Select(l => new JournalLine { AccountCode = l.AccountCode!, Debit = l.Debit, Credit = l.Credit, Note = l.Note }).ToList()
         };
-        try { var id = await acc.PostAsync(entry); return Ok(new { id }); }
+        try
+        {
+            var id = await acc.PostAsync(entry);
+            await cache.RemoveByPrefixAsync($"acc:dash:{tenant.OrgId}");
+            return Ok(new { id });
+        }
         catch (Exception e) { return BadRequest(new { error = e.Message }); }
     }
 
     [HttpPost("post-sale")]
     public async Task<IActionResult> PostSale([FromBody] SaleReq r)
     {
-        try { var id = await acc.PostSaleAsync(r.Customer ?? "Khách lẻ", r.NetAmount, r.VatAmount, r.RefNo, "api"); return Ok(new { id }); }
+        try
+        {
+            var id = await acc.PostSaleAsync(r.Customer ?? "Khách lẻ", r.NetAmount, r.VatAmount, r.RefNo, "api");
+            await cache.RemoveByPrefixAsync($"acc:dash:{tenant.OrgId}");
+            return Ok(new { id });
+        }
         catch (Exception e) { return BadRequest(new { error = e.Message }); }
     }
 
@@ -104,7 +114,12 @@ public class ApiV1Controller(IAccountingService acc, ICache cache, ITenantContex
     [HttpPost("closing")]
     public async Task<IActionResult> Closing()
     {
-        try { var id = await acc.PostClosingAsync("api"); return Ok(new { id }); }
+        try
+        {
+            var id = await acc.PostClosingAsync("api");
+            await cache.RemoveByPrefixAsync($"acc:dash:{tenant.OrgId}");
+            return Ok(new { id });
+        }
         catch (Exception e) { return BadRequest(new { error = e.Message }); }
     }
 }

@@ -82,4 +82,29 @@ public class AccountingServiceTests
             Assert.Equal(20_000_000, r1 - r0);   // doanh thu tăng đúng phần ghi
         }
     }
+
+    [Fact]
+    public async Task BalanceSheet_AssetsEqualLiabilitiesPlusEquity()
+    {
+        var (db, svc, conn) = await NewSvc(); using (conn)
+        {
+            await svc.PostSaleAsync("KH B", 15_000_000, 1_500_000, "HD-B", "test");
+            var bs = await svc.BalanceSheetAsync();
+            Assert.Equal(bs.TotalAssets, bs.TotalLiab + bs.TotalEquity);
+        }
+    }
+
+    [Fact]
+    public async Task PostClosing_MovesNetProfitTo421()
+    {
+        var (db, svc, conn) = await NewSvc(); using (conn)
+        {
+            var id = await svc.PostClosingAsync("test");
+            Assert.True(id > 0);
+            var l421 = (await svc.LedgerAsync("421"))!.Value.rows;
+            Assert.NotEmpty(l421);
+            var bs = await svc.BalanceSheetAsync();
+            Assert.Equal(bs.TotalAssets, bs.TotalLiab + bs.TotalEquity);
+        }
+    }
 }

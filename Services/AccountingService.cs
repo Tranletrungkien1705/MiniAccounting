@@ -130,6 +130,8 @@ public class AccountingService(AppDbContext db) : IAccountingService
 
     public Task<int> PostSaleAsync(string customer, decimal netAmount, decimal vatAmount, string? refNo, string user)
     {
+        if (netAmount <= 0) throw new InvalidOperationException("Tiền hàng phải lớn hơn 0.");
+        if (vatAmount < 0) throw new InvalidOperationException("Thuế GTGT không được âm.");
         var entry = new JournalEntry
         {
             Date = DateTime.Today,
@@ -221,6 +223,7 @@ public class AccountingService(AppDbContext db) : IAccountingService
         if (revenue == 0 && expense == 0)
             throw new InvalidOperationException("Không có doanh thu/chi phí để kết chuyển (có thể đã kết chuyển).");
 
+        using var tx = await db.Database.BeginTransactionAsync();
         int lastId = 0;
         // 1) Kết chuyển doanh thu → 911
         if (revenue != 0)
@@ -250,6 +253,7 @@ public class AccountingService(AppDbContext db) : IAccountingService
             else { e.Lines.Add(new JournalLine { AccountCode = "421", Debit = -profit, Note = "Lỗ" }); e.Lines.Add(new JournalLine { AccountCode = "911", Credit = -profit, Note = "Kết chuyển lỗ" }); }
             lastId = await PostAsync(e);
         }
+        await tx.CommitAsync();
         return lastId;
     }
 }
