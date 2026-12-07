@@ -1,10 +1,12 @@
 using Microsoft.EntityFrameworkCore;
 using MiniAccounting.Data;
 using MiniAccounting.Services;
+using QuestPDF.Infrastructure;
 using Serilog;
 
 // Npgsql: DateTime (Kind Local/Unspecified) '' timestamp without time zone (khong phai timestamptz)
 AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
+QuestPDF.Settings.License = LicenseType.Community;
 
 FleetObs.ConfigureLogger("miniaccounting");
 var builder = WebApplication.CreateBuilder(args);
@@ -22,6 +24,7 @@ builder.Services.AddDbContext<AppDbContext>(o =>
 });
 builder.Services.AddScoped<ITenantContext, TenantContext>();   // multi-tenant: ngữ cảnh org/request
 builder.Services.AddScoped<IAccountingService, AccountingService>();
+builder.Services.AddScoped<IExportService, ExportService>();
 builder.Services.AddFleetObs();
 builder.Services.AddControllersWithViews();
 

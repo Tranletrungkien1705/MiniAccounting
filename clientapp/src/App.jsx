@@ -109,7 +109,7 @@ function downloadCsv(filename, headers, rows) {
   URL.revokeObjectURL(url)
 }
 
-function EntryDrawer({ id, onClose, onSelectAccount }) {
+function EntryDrawer({ id, onClose, onSelectAccount, onDownload }) {
   const [e, setE] = useState(null)
   useEffect(() => { api.entry(id).then(r => setE(r.data)) }, [id])
   if (!e) return <Drawer title="Đang tải chứng từ..." onClose={onClose}><p className="muted">Đang truy xuất chi tiết bút toán...</p></Drawer>
@@ -123,7 +123,7 @@ function EntryDrawer({ id, onClose, onSelectAccount }) {
           <span className="badge success">Đã ghi sổ cân đối Nợ = Có</span>
           <div className="row">
             <button className="btn ghost sm" onClick={() => downloadCsv(`${e.entryNo}.csv`, ['TaiKhoan', 'No', 'Co', 'GhiChu'], e.lines.map(l => [l.accountCode, l.debit, l.credit, l.note || '']))}><Icon.Download /> Xuất CSV</button>
-            <button className="btn sm" onClick={() => window.print()}>In chứng từ</button>
+            <button className="btn sm" onClick={() => onDownload(() => api.exportVoucherPdf(e.id, e.entryNo))}><Icon.Download /> In Phiếu (.pdf)</button>
           </div>
         </>
       }
@@ -301,7 +301,7 @@ function SaleForm({ onClose, onSaved }) {
   )
 }
 
-function Dashboard({ onOpenEntry, onOpenSale, onOpenNewEntry }) {
+function Dashboard({ onOpenEntry, onOpenSale, onOpenNewEntry, onDownload }) {
   const [d, setD] = useState(null)
   const [entries, setEntries] = useState([])
   useEffect(() => {
@@ -393,7 +393,7 @@ function Dashboard({ onOpenEntry, onOpenSale, onOpenNewEntry }) {
         </div>
         <div className="table-wrap">
           <table>
-            <thead><tr><th>Số BT</th><th>Ngày</th><th>Diễn giải</th><th>Chứng từ</th><th className="center">Số dòng</th><th className="right">Giá trị phát sinh</th></tr></thead>
+            <thead><tr><th>Số BT</th><th>Ngày</th><th>Diễn giải</th><th>Chứng từ</th><th className="center">Số dòng</th><th className="right">Giá trị phát sinh</th><th className="right">Thao tác</th></tr></thead>
             <tbody>
               {entries.map(e => (
                 <tr key={e.id} className="clickable" onClick={() => onOpenEntry(e.id)}>
@@ -403,9 +403,14 @@ function Dashboard({ onOpenEntry, onOpenSale, onOpenNewEntry }) {
                   <td className="mono muted">{e.refNo || '—'}</td>
                   <td className="center"><span className="badge secondary">{e.lines} dòng</span></td>
                   <td className="right tnum" style={{ fontWeight: 700 }}>{fmtMoney(e.totalDebit)}</td>
+                  <td className="right">
+                    <button className="btn ghost xs" onClick={ev => { ev.stopPropagation(); onDownload(() => api.exportVoucherPdf(e.id, e.entryNo)) }}>
+                      <Icon.Download /> In Phiếu (.pdf)
+                    </button>
+                  </td>
                 </tr>
               ))}
-              {entries.length === 0 && <tr><td colSpan={6} className="muted center" style={{ padding: 24 }}>Chưa có bút toán phát sinh.</td></tr>}
+              {entries.length === 0 && <tr><td colSpan={7} className="muted center" style={{ padding: 24 }}>Chưa có bút toán phát sinh.</td></tr>}
             </tbody>
           </table>
         </div>
@@ -414,7 +419,7 @@ function Dashboard({ onOpenEntry, onOpenSale, onOpenNewEntry }) {
   )
 }
 
-function Journal({ refreshKey, onOpenEntry, onOpenSale, onOpenNewEntry }) {
+function Journal({ refreshKey, onOpenEntry, onOpenSale, onOpenNewEntry, onDownload }) {
   const [rows, setRows] = useState([])
   const [q, setQ] = useState('')
   const load = () => api.entries().then(r => setRows(r.data))
@@ -440,7 +445,7 @@ function Journal({ refreshKey, onOpenEntry, onOpenSale, onOpenNewEntry }) {
       </div>
       <div className="table-wrap">
         <table>
-          <thead><tr><th>Số bút toán</th><th>Ngày hạch toán</th><th>Diễn giải nghiệp vụ</th><th>Chứng từ</th><th className="center">Dòng</th><th className="right">Số tiền Nợ/Có</th></tr></thead>
+          <thead><tr><th>Số bút toán</th><th>Ngày hạch toán</th><th>Diễn giải nghiệp vụ</th><th>Chứng từ</th><th className="center">Dòng</th><th className="right">Số tiền Nợ/Có</th><th className="right">Thao tác</th></tr></thead>
           <tbody>
             {filtered.map(e => (
               <tr key={e.id} className="clickable" onClick={() => onOpenEntry(e.id)}>
@@ -450,9 +455,14 @@ function Journal({ refreshKey, onOpenEntry, onOpenSale, onOpenNewEntry }) {
                 <td className="mono muted">{e.refNo || '—'}</td>
                 <td className="center"><span className="badge secondary">{e.lines}</span></td>
                 <td className="right tnum" style={{ fontWeight: 700 }}>{fmtMoney(e.totalDebit)}</td>
+                <td className="right">
+                  <button className="btn ghost xs" onClick={ev => { ev.stopPropagation(); onDownload(() => api.exportVoucherPdf(e.id, e.entryNo)) }}>
+                    <Icon.Download /> In Phiếu (.pdf)
+                  </button>
+                </td>
               </tr>
             ))}
-            {filtered.length === 0 && <tr><td colSpan={6} className="muted center" style={{ padding: 24 }}>Không tìm thấy bút toán phù hợp.</td></tr>}
+            {filtered.length === 0 && <tr><td colSpan={7} className="muted center" style={{ padding: 24 }}>Không tìm thấy bút toán phù hợp.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -509,7 +519,7 @@ function Trial({ onSelectAccount }) {
   )
 }
 
-function Reports({ onSelectAccount }) {
+function Reports({ onSelectAccount, onDownload }) {
   const [inc, setInc] = useState(null)
   const [bs, setBs] = useState(null)
   const [msg, setMsg] = useState(null)
@@ -528,7 +538,8 @@ function Reports({ onSelectAccount }) {
             <div className="muted">Nhấn vào từng dòng tài khoản để mở chi tiết Sổ cái</div>
           </div>
           <div className="row">
-            <button className="btn ghost sm" onClick={() => window.print()}>In báo cáo</button>
+            <button className="btn ghost sm" onClick={() => onDownload(() => api.exportLedgerXlsx())}><Icon.Download /> Xuất Excel Sổ kế toán (.xlsx)</button>
+            <button className="btn ghost sm" onClick={() => onDownload(() => api.exportReportsPdf())}><Icon.Download /> In / Tải Báo cáo Tài chính (.pdf)</button>
             <button className="btn sm" onClick={close}>Kết chuyển cuối kỳ (911 → 421)</button>
           </div>
         </div>
@@ -732,6 +743,8 @@ function Layout({ children }) {
               <strong>{allCommands.find(c => c.to === location.pathname)?.label || activeModule.label}</strong>
             </div>
             <div className="row">
+              <button className="btn ghost sm" onClick={() => children.onTrigger('exportXlsx')}><Icon.Download /> Xuất Excel Sổ kế toán (.xlsx)</button>
+              <button className="btn ghost sm" onClick={() => children.onTrigger('exportReportsPdf')}><Icon.Download /> In / Tải Báo cáo Tài chính (.pdf)</button>
               <button className="btn ghost sm" onClick={() => children.onTrigger('newSale')}>+ Ghi doanh thu</button>
               <button className="btn sm" onClick={() => children.onTrigger('newEntry')}><Icon.Plus /> Ghi bút toán</button>
             </div>
@@ -773,19 +786,30 @@ export default function App() {
     setTimeout(() => setFlash(null), 4000)
   }
 
+  const handleDownload = async (fn) => {
+    try {
+      await fn()
+    } catch (e) {
+      setFlash({ ok: false, text: e.message || 'Không thể tải tệp xuất.' })
+      setTimeout(() => setFlash(null), 5000)
+    }
+  }
+
   const handleTrigger = (action) => {
     if (action === 'newEntry') setShowNewEntry(true)
     if (action === 'newSale') setShowNewSale(true)
+    if (action === 'exportXlsx') handleDownload(() => api.exportLedgerXlsx())
+    if (action === 'exportReportsPdf') handleDownload(() => api.exportReportsPdf())
   }
 
   const routes = (
     <>
       <Flash msg={flash} />
       <Routes>
-        <Route path="/" element={<Dashboard key={refreshKey} onOpenEntry={setOpenEntryId} onOpenSale={() => setShowNewSale(true)} onOpenNewEntry={() => setShowNewEntry(true)} />} />
-        <Route path="/journal" element={<Journal refreshKey={refreshKey} onOpenEntry={setOpenEntryId} onOpenSale={() => setShowNewSale(true)} onOpenNewEntry={() => setShowNewEntry(true)} />} />
+        <Route path="/" element={<Dashboard key={refreshKey} onOpenEntry={setOpenEntryId} onOpenSale={() => setShowNewSale(true)} onOpenNewEntry={() => setShowNewEntry(true)} onDownload={handleDownload} />} />
+        <Route path="/journal" element={<Journal refreshKey={refreshKey} onOpenEntry={setOpenEntryId} onOpenSale={() => setShowNewSale(true)} onOpenNewEntry={() => setShowNewEntry(true)} onDownload={handleDownload} />} />
         <Route path="/trial" element={<Trial key={refreshKey} onSelectAccount={setOpenAccountCode} />} />
-        <Route path="/reports" element={<Reports key={refreshKey} onSelectAccount={setOpenAccountCode} />} />
+        <Route path="/reports" element={<Reports key={refreshKey} onSelectAccount={setOpenAccountCode} onDownload={handleDownload} />} />
         <Route path="/accounts" element={<Accounts onSelectAccount={setOpenAccountCode} />} />
       </Routes>
     </>
@@ -794,7 +818,7 @@ export default function App() {
   return (
     <>
       <Layout>{{ content: routes, onTrigger: handleTrigger }}</Layout>
-      {openEntryId && <EntryDrawer id={openEntryId} onClose={() => setOpenEntryId(null)} onSelectAccount={c => { setOpenEntryId(null); setOpenAccountCode(c) }} />}
+      {openEntryId && <EntryDrawer id={openEntryId} onClose={() => setOpenEntryId(null)} onSelectAccount={c => { setOpenEntryId(null); setOpenAccountCode(c) }} onDownload={handleDownload} />}
       {openAccountCode && <LedgerDrawer code={openAccountCode} onClose={() => setOpenAccountCode(null)} />}
       {showNewEntry && <EntryForm onClose={() => setShowNewEntry(false)} onSaved={m => { setShowNewEntry(false); notify(m) }} />}
       {showNewSale && <SaleForm onClose={() => setShowNewSale(false)} onSaved={m => { setShowNewSale(false); notify(m) }} />}

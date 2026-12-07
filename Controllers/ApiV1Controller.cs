@@ -12,7 +12,7 @@ namespace MiniAccounting.Controllers;
 [ApiController]
 [Route("api/v1")]
 [Produces("application/json")]
-public class ApiV1Controller(IAccountingService acc, ICache cache, ITenantContext tenant) : ControllerBase
+public class ApiV1Controller(IAccountingService acc, IExportService export, ICache cache, ITenantContext tenant) : ControllerBase
 {
     [HttpGet("dashboard")]
     public async Task<IActionResult> Dashboard()
@@ -121,6 +121,31 @@ public class ApiV1Controller(IAccountingService acc, ICache cache, ITenantContex
             return Ok(new { id });
         }
         catch (Exception e) { return BadRequest(new { error = e.Message }); }
+    }
+
+    [HttpGet("export/ledger.xlsx")]
+    [Produces("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")]
+    public async Task<IActionResult> ExportLedgerXlsx([FromQuery] DateTime? from, [FromQuery] DateTime? to)
+    {
+        var bytes = await export.BuildLedgerWorkbookAsync(from, to);
+        return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "so-ke-toan-tt133.xlsx");
+    }
+
+    [HttpGet("export/reports.pdf")]
+    [Produces("application/pdf")]
+    public async Task<IActionResult> ExportReportsPdf([FromQuery] DateTime? from, [FromQuery] DateTime? to)
+    {
+        var bytes = await export.BuildReportsPdfAsync(from, to);
+        return File(bytes, "application/pdf", "bao-cao-tai-chinh-tt133.pdf");
+    }
+
+    [HttpGet("export/entries/{id:int}/voucher.pdf")]
+    [Produces("application/pdf")]
+    public async Task<IActionResult> ExportVoucherPdf(int id)
+    {
+        var bytes = await export.BuildVoucherPdfAsync(id);
+        if (bytes == null) return NotFound(new { error = "Không tìm thấy bút toán." });
+        return File(bytes, "application/pdf", $"phieu-ke-toan-{id}.pdf");
     }
 }
 
