@@ -107,4 +107,23 @@ public class AccountingServiceTests
             Assert.Equal(bs.TotalAssets, bs.TotalLiab + bs.TotalEquity);
         }
     }
+
+    [Fact]
+    public async Task Seeder_IsIdempotent_AndBalancesAllRichEntries()
+    {
+        var (db, svc, conn) = await NewSvc(); using (conn)
+        {
+            await Seeder.SeedAsync(db); // chạy lần 2 kiểm tra idempotent
+            var codes = (await svc.GetAccountsAsync()).Select(a => a.Code).ToHashSet();
+            foreach (var req in new[] { "1331", "33311", "33312", "3333", "3334", "352", "641", "8211" })
+                Assert.Contains(req, codes);
+
+            var entries = await svc.GetEntriesAsync();
+            Assert.Equal(23, entries.Count);
+            Assert.All(entries, e => Assert.True(e.IsBalanced, $"Unbalanced: {e.EntryNo}"));
+
+            var tb = await svc.TrialBalanceAsync();
+            Assert.Equal(tb.Sum(r => r.Debit), tb.Sum(r => r.Credit));
+        }
+    }
 }
