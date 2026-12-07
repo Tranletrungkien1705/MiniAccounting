@@ -47,6 +47,7 @@ app.Use(async (ctx, next) =>
     await next();
 });
 
+app.UseDefaultFiles();
 app.UseStaticFiles();
 app.MapGet("/healthz", () => "ok");
 
@@ -73,6 +74,7 @@ app.MapPost("/api/post-sale", async (SaleDto dto, IAccountingService acc) =>
 });
 
 app.MapControllerRoute(name: "default", pattern: "{controller=Home}/{action=Index}/{id?}");
+app.MapFallbackToFile("index.html");
 
 app.Run();
 
