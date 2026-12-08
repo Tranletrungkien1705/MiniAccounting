@@ -9,6 +9,9 @@
   <ItemGroup>
     <Compile Remove="MiniAccounting.Tests/**/*.cs" />
     <Content Remove="MiniAccounting.Tests/**/*" />
+    <Compile Remove="Platform/**/*.cs" />
+    <Content Remove="Platform/**/*" />
+    <None Remove="Platform/**/*" />
   </ItemGroup>
 
   <ItemGroup>
@@ -21,6 +24,10 @@
     <PackageReference Include="Serilog.AspNetCore" Version="8.0.1" />
     <PackageReference Include="Serilog.Sinks.OpenSearch" Version="1.3.0" />
     <PackageReference Include="StackExchange.Redis" Version="2.7.33" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="Platform\VinaCore.Core\VinaCore.Core.csproj" />
   </ItemGroup>
 
 </Project>

@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { Routes, Route, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api } from './api'
 import { Flash, Icon, Modal, XmlTt78Modal } from './components/UiKit'
+import { VinaCopilotDrawer } from './vinacore-ui/components/VinaCopilotDrawer'
+import { VinaConsentCheckbox, submitVinaConsent, validateVinaConsentState } from './vinacore-ui/components/VinaConsentCheckbox'
 import { DashboardPage } from './pages/DashboardPage'
 import { EntryDrawer, EntryForm, JournalPage, LedgerDrawer, SaleForm } from './pages/JournalPage'
 import { FinancialReportsPage, TrialBalancePage } from './pages/ReportsPages'
@@ -114,12 +116,17 @@ function CommandPalette({ open, onClose, onPickAccount, onNav, onAction }) {
 function ShellLayout({
   org, cacheHdr, globalMsg, clearMsg,
   onOpenNewEntry, onOpenSale, onOpenXml, onDownload,
-  onOpenCmd
+  onOpenCmd, onOpenConsent
 }) {
   const loc = useLocation()
   const nav = useNavigate()
   const [sidebarFilter, setSidebarFilter] = useState('')
   const [collapsed, setCollapsed] = useState(false)
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
+
+  useEffect(() => {
+    setMobileNavOpen(false)
+  }, [loc.pathname])
 
   const currentMod = useMemo(() => {
     const p = loc.pathname.toLowerCase()
@@ -162,7 +169,15 @@ function ShellLayout({
   return (
     <div className="vc-shell">
       <header className="vc-topbar">
-        <div className="vc-brand" onClick={() => nav('/')}>
+        <button
+          type="button"
+          className="vc-hamburger-btn acc-hamburger-btn"
+          aria-label="Mở menu điều hướng"
+          onClick={() => setMobileNavOpen(v => !v)}
+        >
+          ☰
+        </button>
+        <div className="vc-brand" onClick={() => { nav('/'); setMobileNavOpen(false) }}>
           <div className="vc-brand-mark"><Icon.Ledger /></div>
           <div>
             <div className="vc-brand-name">MiniAccounting</div>
@@ -199,13 +214,27 @@ function ShellLayout({
         </div>
       </header>
 
+      {mobileNavOpen ? (
+        <div className="vc-mobile-backdrop" onClick={() => setMobileNavOpen(false)} />
+      ) : null}
+
       <div className="vc-body">
-        <aside className={`vc-sidebar ${collapsed ? 'collapsed' : ''}`}>
+        <aside className={`vc-sidebar ${collapsed ? 'collapsed' : ''} ${mobileNavOpen ? 'mobile-open' : ''}`}>
           <div className="vc-sidebar-head">
             <span className="vc-sidebar-title">Phân hệ &amp; Danh mục</span>
-            <button type="button" className="vc-collapse-btn" onClick={() => setCollapsed(c => !c)} title="Thu gọn / Mở rộng">
-              <Icon.Menu />
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <button type="button" className="vc-collapse-btn" onClick={() => setCollapsed(c => !c)} title="Thu gọn / Mở rộng">
+                <Icon.Menu />
+              </button>
+              <button
+                type="button"
+                className="vc-sidebar-close acc-mobile-close"
+                aria-label="Đóng menu"
+                onClick={() => setMobileNavOpen(false)}
+              >
+                ✕
+              </button>
+            </div>
           </div>
           <div className="vc-sidebar-search">
             <input placeholder="Lọc nhanh menu Master..." value={sidebarFilter} onChange={e => setSidebarFilter(e.target.value)} />
@@ -243,7 +272,13 @@ function ShellLayout({
             ))}
           </nav>
           <div className="vc-sidebar-foot">
-            <span>{org?.name || 'VinaCore Accounting'}</span>
+            <button
+              type="button"
+              className="btn xs ghost"
+              onClick={() => { onOpenConsent(); setMobileNavOpen(false) }}
+            >
+              NĐ 13/2023
+            </button>
             <span className="badge primary">{org?.accountingRegime || 'TT133'}</span>
           </div>
         </aside>
@@ -286,6 +321,42 @@ export default function App() {
   const [showNewSale, setShowNewSale] = useState(false)
   const [xmlInvoiceId, setXmlInvoiceId] = useState(null)
   const [showCmd, setShowCmd] = useState(false)
+  const [showConsent, setShowConsent] = useState(false)
+  const [consentState, setConsentState] = useState({
+    consentProfileAndLogin: false,
+    consentPreferencesAndAiHistory: true
+  })
+  const [consentErr, setConsentErr] = useState('')
+  const [consentDone, setConsentDone] = useState('')
+  const [consentBusy, setConsentBusy] = useState(false)
+
+  const handleSaveConsent = async (e) => {
+    e.preventDefault()
+    const check = validateVinaConsentState(consentState.consentProfileAndLogin)
+    if (!check.valid) {
+      setConsentErr(check.message)
+      return
+    }
+    setConsentBusy(true)
+    setConsentErr('')
+    try {
+      await submitVinaConsent('', {
+        userId: 'chief_accountant',
+        email: 'ketoan@miniaccounting.vn',
+        fullName: org?.name ? `Kế toán trưởng (${org.name})` : 'Kế toán trưởng MiniAccounting',
+        phone: '0901332026',
+        role: 'ChiefAccountant',
+        systemCode: 'MiniAccounting',
+        consentProfileAndLogin: consentState.consentProfileAndLogin,
+        consentPreferencesAndAiHistory: consentState.consentPreferencesAndAiHistory
+      })
+      setConsentDone('Đã ghi nhận đồng thuận NĐ 13/2023/NĐ-CP vào sổ kiểm toán hệ thống.')
+    } catch (ex) {
+      setConsentErr(ex?.message || 'Không thể lưu đồng thuận.')
+    } finally {
+      setConsentBusy(false)
+    }
+  }
 
   useEffect(() => {
     Promise.all([api.org(), api.dashboard()])
@@ -337,6 +408,7 @@ export default function App() {
               onOpenXml={(id) => setXmlInvoiceId(id || 0)}
               onDownload={onDownload}
               onOpenCmd={() => setShowCmd(true)}
+              onOpenConsent={() => { setConsentErr(''); setConsentDone(''); setShowConsent(true) }}
             />
           }
         >
@@ -436,6 +508,51 @@ export default function App() {
           if (act === 'newEntry') setShowNewEntry(true)
           else if (act === 'openXml') setXmlInvoiceId(0)
         }}
+      />
+
+      {showConsent ? (
+        <div className="vc-modal-backdrop" role="dialog" aria-modal="true" aria-label="Đồng thuận Dữ liệu Cá nhân NĐ 13/2023" onClick={() => setShowConsent(false)}>
+          <div className="vc-modal" onClick={e => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <h3 style={{ margin: 0, fontSize: 17, color: '#0f172a' }}>
+                Quyền riêng tư &amp; Đồng thuận NĐ 13/2023/NĐ-CP
+              </h3>
+              <button type="button" className="btn xs ghost" onClick={() => setShowConsent(false)}>Đóng</button>
+            </div>
+            <p className="muted" style={{ marginTop: 0 }}>
+              Thiết lập đồng thuận lưu trữ thông tin tài khoản Kế toán và lịch sử hội thoại AccountingCopilot.
+            </p>
+            <form onSubmit={handleSaveConsent}>
+              <VinaConsentCheckbox
+                consentProfileAndLogin={consentState.consentProfileAndLogin}
+                consentPreferencesAndAiHistory={consentState.consentPreferencesAndAiHistory}
+                onChange={setConsentState}
+                showError={Boolean(consentErr)}
+              />
+              {consentErr ? <div className="flash err" style={{ marginTop: 10 }}>{consentErr}</div> : null}
+              {consentDone ? <div className="flash ok" style={{ marginTop: 10 }}>{consentDone}</div> : null}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
+                <button type="button" className="btn ghost" onClick={() => setShowConsent(false)}>Đóng</button>
+                <button type="submit" className="btn" disabled={consentBusy || !consentState.consentProfileAndLogin}>
+                  {consentBusy ? 'Đang lưu...' : 'Xác nhận Đồng thuận'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      ) : null}
+
+      <VinaCopilotDrawer
+        botName="AccountingCopilot"
+        roleLabel="Kế toán tổng hợp & Kế toán trưởng"
+        suggestedPrompts={[
+          'Kiểm tra số dư tài khoản 111 112 131 331 511',
+          'Tổng hợp KPI tài chính B02-DN và thuế GTGT',
+          'Kiểm tra checklist khóa sổ kỳ kế toán 9 bước',
+          'Lập bút toán nháp Nợ TK 642 Có TK 111 số tiền 3 triệu'
+        ]}
+        welcomeMessage="Xin chào! Tôi là AccountingCopilot — trợ lý AI Kế toán Tổng hợp TT133/TT200. Tôi có thể kiểm tra số dư TK, tổng hợp B02-DN/VAT, kiểm tra checklist khóa sổ 9 bước hoặc lập bút toán nháp (qua Thẻ Xác Nhận)."
+        onActionConfirmed={() => setRefreshKey(k => k + 1)}
       />
     </>
   )

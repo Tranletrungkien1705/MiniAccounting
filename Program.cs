@@ -3,6 +3,8 @@ using Microsoft.EntityFrameworkCore;
 using MiniAccounting.Data;
 using MiniAccounting.Services;
 using Serilog;
+using VinaCore.Core;
+using VinaCore.Core.Copilot;
 
 LowMemPdfWriter.EnsureFontResolver();
 AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
@@ -25,6 +27,29 @@ builder.Services.AddScoped<ITenantContext, TenantContext>();
 builder.Services.AddScoped<IAccountingService, AccountingService>();
 builder.Services.AddScoped<IEnterpriseModulesService, EnterpriseModulesService>();
 builder.Services.AddScoped<IExportService, ExportService>();
+builder.Services.AddSingleton<IVinaCopilotTool, CheckAccountBalanceTool>();
+builder.Services.AddSingleton<IVinaCopilotTool, GetFinancialKpiSummaryTool>();
+builder.Services.AddSingleton<IVinaCopilotTool, CreateJournalEntryDraftTool>();
+builder.Services.AddSingleton<IVinaCopilotTool, CheckPeriodCloseStatusTool>();
+builder.Services.AddVinaCorePlatform(opts =>
+{
+    opts.ConnectionString = DbUtil.IsPostgres(conn) ? DbUtil.ToNpgsql(conn) : conn;
+    opts.SystemCode = "MiniAccounting";
+    opts.ResolveActor = AccountingCopilotHelper.ResolveActor;
+    opts.Persona = new VinaCopilotPersona(
+        BotName: "AccountingCopilot",
+        SystemCode: "MiniAccounting",
+        RoleTitle: "Kế toán tổng hợp, Kế toán trưởng & Admin",
+        WelcomeMessage: "Xin chào! Tôi là AccountingCopilot — trợ lý AI Kế toán Tổng hợp TT133/TT200. Tôi có thể kiểm tra số dư TK 111/112/131/331/511, tổng hợp KPI B02-DN/VAT, rà soát checklist khóa sổ 9 bước hoặc lập bút toán nháp (qua Thẻ Xác Nhận).",
+        SuggestedPrompts:
+        [
+            "Kiểm tra số dư tài khoản 111 112 131 331 511",
+            "Tổng hợp KPI tài chính B02-DN và thuế GTGT",
+            "Kiểm tra checklist khóa sổ kỳ kế toán 9 bước",
+            "Lập bút toán nháp Nợ TK 642 Có TK 111 số tiền 3 triệu"
+        ],
+        SystemInstruction: "Bạn là AccountingCopilot — trợ lý AI nghiệp vụ Kế toán Tổng hợp & Kế toán trưởng (MiniAccounting). Luôn đối chiếu số liệu từ Bảng cân đối phát sinh, B02-DN, VAT và yêu cầu Thẻ Xác Nhận trước khi ghi bút toán nháp.");
+});
 builder.Services.AddFleetObs();
 builder.Services.AddControllers();
 
@@ -107,6 +132,7 @@ app.MapPost("/api/post-sale", async (SaleDto dto, IAccountingService acc) =>
 });
 
 app.MapControllers();
+app.UseVinaCorePlatform();
 app.MapFallbackToFile("index.html");
 
 app.Run();

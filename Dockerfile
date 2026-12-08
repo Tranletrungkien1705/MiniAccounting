@@ -2,9 +2,10 @@
 FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
 WORKDIR /src
 COPY *.csproj ./
+COPY Platform/VinaCore.Core/VinaCore.Core.csproj ./Platform/VinaCore.Core/
 RUN dotnet restore
 COPY . .
-RUN dotnet publish -c Release -o /app/publish -p:UseAppHost=false -p:LangVersion=12.0
+RUN dotnet publish MiniAccounting.csproj -c Release -o /app/publish -p:UseAppHost=false -p:LangVersion=12.0
 
 FROM mcr.microsoft.com/dotnet/aspnet:8.0
 RUN apt-get update && apt-get install -y --no-install-recommends libfontconfig1 fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
