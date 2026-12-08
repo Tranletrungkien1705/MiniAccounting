@@ -78,6 +78,7 @@ export const api = {
   ledger: (code, p) => req(`/ledger/${encodeURIComponent(code)}${qs(p)}`),
   income: (p) => req(`/income-statement${qs(p)}`),
   balanceSheet: (p) => req(`/balance-sheet${qs(p)}`),
+  cashFlow: (p) => req(`/reports/cash-flow${qs(p)}`),
   closing: (fiscalPeriodId) => req(`/closing${qs({ fiscalPeriodId })}`, { method: 'POST' }),
 
   // Masters: Partners, Cost Centers, Fiscal Periods
@@ -109,12 +110,58 @@ export const api = {
   invoiceTt78: (id) => req(`/ar-ap/invoices/${id}/xml-tt78`),
   pushHilo: (id, actor) => req(`/ar-ap/invoices/${id}/push-hilo`, { method: 'POST', body: { actor } }),
 
-  // Monthly VAT Worksheet
+  // Monthly VAT Worksheet & Declarations
   vatWorksheet: (p) => req(`/tax/vat-worksheet${qs(p)}`),
   postVatDeduction: (b) => req('/tax/vat-deduction', { method: 'POST', body: b }),
+  taxDeclarations: () => req('/tax/declarations'),
+  generateTaxDecl: (b) => req('/tax/declarations/generate', { method: 'POST', body: b }),
+  submitTaxDecl: (id, actor) => req(`/tax/declarations/${id}/submit`, { method: 'POST', body: { actor } }),
   auditLogs: (take = 50) => req(`/audit-logs?take=${take}`),
 
-  // Exports
+  // Wave 2 & 3: Treasury S07/S08 & Bank Feed
+  bankAccounts: (p) => req(`/bank-accounts${qs(p)}`),
+  createBankAccount: (b) => req('/bank-accounts', { method: 'POST', body: b }),
+  updateBankAccount: (id, b) => req(`/bank-accounts/${id}`, { method: 'PUT', body: b }),
+  deleteBankAccount: (id) => req(`/bank-accounts/${id}`, { method: 'DELETE' }),
+  cashBankBook: (p) => req(`/treasury/cash-bank-book${qs(p)}`),
+  importBankFeed: (b) => req('/treasury/bank-feed/import', { method: 'POST', body: b }),
+  matchBankFeedLine: (id, b) => req(`/treasury/bank-feed/${id}/match`, { method: 'POST', body: b }),
+
+  // Wave 2 & 3: Fixed Assets TSCĐ TT45 & Depreciation
+  fixedAssets: (p) => req(`/fixed-assets${qs(p)}`),
+  createFixedAsset: (b) => req('/fixed-assets', { method: 'POST', body: b }),
+  updateFixedAsset: (id, b) => req(`/fixed-assets/${id}`, { method: 'PUT', body: b }),
+  deleteFixedAsset: (id) => req(`/fixed-assets/${id}`, { method: 'DELETE' }),
+  disposeFixedAsset: (id, b) => req(`/fixed-assets/${id}/dispose`, { method: 'POST', body: b }),
+  depreciationRuns: () => req('/depreciation-runs'),
+  runDepreciation: (b) => req('/depreciation-runs/execute', { method: 'POST', body: b }),
+
+  // Wave 2 & 3: Multi-Currency FX 413 & Cost Center Budget BI
+  currencies: (p) => req(`/currencies${qs(p)}`),
+  createCurrency: (b) => req('/currencies', { method: 'POST', body: b }),
+  updateCurrency: (id, b) => req(`/currencies/${id}`, { method: 'PUT', body: b }),
+  deleteCurrency: (id) => req(`/currencies/${id}`, { method: 'DELETE' }),
+  fxRevalPreview: (periodCode) => req(`/fx/revaluation${qs({ periodCode })}`),
+  executeFxReval: (b) => req('/fx/revaluate', { method: 'POST', body: b }),
+  costCenterBudgetBi: (p) => req(`/bi/cost-center-budget${qs(p)}`),
+
+  // Wave 2 & 3: Extended Masters & Control Tower
+  taxCodes: (p) => req(`/tax-codes${qs(p)}`),
+  saveTaxCode: (b) => b.id ? req(`/tax-codes/${b.id}`, { method: 'PUT', body: b }) : req('/tax-codes', { method: 'POST', body: b }),
+  deleteTaxCode: (id) => req(`/tax-codes/${id}`, { method: 'DELETE' }),
+  openingBalances: (p) => req(`/opening-balances${qs(p)}`),
+  saveOpeningBalance: (b) => req('/opening-balances', { method: 'POST', body: b }),
+  deleteOpeningBalance: (id) => req(`/opening-balances/${id}`, { method: 'DELETE' }),
+  items: (p) => req(`/items${qs(p)}`),
+  saveItem: (b) => b.id ? req(`/items/${b.id}`, { method: 'PUT', body: b }) : req('/items', { method: 'POST', body: b }),
+  deleteItem: (id) => req(`/items/${id}`, { method: 'DELETE' }),
+  postingTemplates: (p) => req(`/posting-templates${qs(p)}`),
+  savePostingTemplate: (b) => req('/posting-templates', { method: 'POST', body: b }),
+  deletePostingTemplate: (id) => req(`/posting-templates/${id}`, { method: 'DELETE' }),
+  controlTower: () => req('/control-tower'),
+  ingestEvent: (b) => req('/integrations/events', { method: 'POST', body: b }),
+
+  // Exports (ClosedXML + PdfSharpCore 1.3.65)
   downloadBlob,
   exportLedgerXlsx: (p) => downloadBlob(`/export/ledger.xlsx${qs(p)}`, 'so-ke-toan-tt133.xlsx'),
   exportReportsPdf: (p) => downloadBlob(`/export/reports.pdf${qs(p)}`, 'bao-cao-tai-chinh-tt133.pdf'),
@@ -124,7 +171,19 @@ export const api = {
   exportAgingXlsx: (p) => downloadBlob(`/export/aging.xlsx${qs(p)}`, 'tuoi-no-cong-no.xlsx'),
   exportAgingPdf: (p) => downloadBlob(`/export/aging.pdf${qs(p)}`, 'tuoi-no-cong-no.pdf'),
   exportVatXlsx: (p) => downloadBlob(`/export/vat.xlsx${qs(p)}`, 'bang-ke-thue-gtgt.xlsx'),
-  exportVatPdf: (p) => downloadBlob(`/export/vat.pdf${qs(p)}`, 'bang-ke-thue-gtgt.pdf')
+  exportVatPdf: (p) => downloadBlob(`/export/vat.pdf${qs(p)}`, 'bang-ke-thue-gtgt.pdf'),
+  exportFixedAssetsXlsx: () => downloadBlob('/export/fixed-assets.xlsx', 'tscd-khau-hao-tt45.xlsx'),
+  exportFixedAssetsPdf: () => downloadBlob('/export/fixed-assets.pdf', 'tscd-khau-hao-tt45.pdf'),
+  exportCashBankXlsx: (p) => downloadBlob(`/export/cash-bank.xlsx${qs(p)}`, 'so-quy-tien-gui-s07-s08.xlsx'),
+  exportCashBankPdf: (p) => downloadBlob(`/export/cash-bank.pdf${qs(p)}`, 'so-quy-tien-gui-s07-s08.pdf'),
+  exportCashFlowXlsx: (p) => downloadBlob(`/export/cash-flow.xlsx${qs(p)}`, 'luu-chuyen-tien-te-b03.xlsx'),
+  exportCashFlowPdf: (p) => downloadBlob(`/export/cash-flow.pdf${qs(p)}`, 'luu-chuyen-tien-te-b03.pdf'),
+  exportChannelPnlXlsx: (p) => downloadBlob(`/export/channel-pnl.xlsx${qs(p)}`, 'lai-lo-ngan-sach-cost-center.xlsx'),
+  exportChannelPnlPdf: (p) => downloadBlob(`/export/channel-pnl.pdf${qs(p)}`, 'lai-lo-ngan-sach-cost-center.pdf'),
+  exportFxXlsx: (p) => downloadBlob(`/export/fx.xlsx${qs(p)}`, 'danh-gia-ty-gia-tk413.xlsx'),
+  exportFxPdf: (p) => downloadBlob(`/export/fx.pdf${qs(p)}`, 'danh-gia-ty-gia-tk413.pdf'),
+  exportTax01GtgtXlsx: (p) => downloadBlob(`/export/tax-01gtgt.xlsx${qs(p)}`, 'to-khai-01-gtgt-tt78.xlsx'),
+  exportTax01GtgtPdf: (p) => downloadBlob(`/export/tax-01gtgt.pdf${qs(p)}`, 'to-khai-01-gtgt-tt78.pdf')
 }
 
 export const fmtMoney = (n) => (Number(n ?? 0)).toLocaleString('vi-VN') + 'đ'

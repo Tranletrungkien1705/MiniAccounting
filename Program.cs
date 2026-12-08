@@ -2,11 +2,10 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using MiniAccounting.Data;
 using MiniAccounting.Services;
-using QuestPDF.Infrastructure;
 using Serilog;
 
+LowMemPdfWriter.EnsureFontResolver();
 AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
-QuestPDF.Settings.License = LicenseType.Community;
 
 FleetObs.ConfigureLogger("miniaccounting");
 var builder = WebApplication.CreateBuilder(args);
@@ -24,6 +23,7 @@ builder.Services.AddDbContext<AppDbContext>(o =>
 });
 builder.Services.AddScoped<ITenantContext, TenantContext>();
 builder.Services.AddScoped<IAccountingService, AccountingService>();
+builder.Services.AddScoped<IEnterpriseModulesService, EnterpriseModulesService>();
 builder.Services.AddScoped<IExportService, ExportService>();
 builder.Services.AddFleetObs();
 builder.Services.AddControllers();

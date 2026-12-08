@@ -1,8 +1,5 @@
 using ClosedXML.Excel;
 using MiniAccounting.Models;
-using QuestPDF.Fluent;
-using QuestPDF.Helpers;
-using QuestPDF.Infrastructure;
 
 namespace MiniAccounting.Services;
 
@@ -17,18 +14,43 @@ public interface IExportService
     Task<byte[]> BuildAgingPdfAsync(string kind, DateTime? asOf = null);
     Task<byte[]> BuildVatWorkbookAsync(DateTime? from = null, DateTime? to = null);
     Task<byte[]> BuildVatPdfAsync(DateTime? from = null, DateTime? to = null);
+
+    // Wave 2 & Wave 3 Exports (ClosedXML + PdfSharpCore 1.3.65)
+    Task<byte[]> BuildFixedAssetsWorkbookAsync();
+    Task<byte[]> BuildFixedAssetsPdfAsync();
+    Task<byte[]> BuildCashBankWorkbookAsync(int? bankAccountId = null, DateTime? from = null, DateTime? to = null);
+    Task<byte[]> BuildCashBankPdfAsync(int? bankAccountId = null, DateTime? from = null, DateTime? to = null);
+    Task<byte[]> BuildCashFlowWorkbookAsync(DateTime? from = null, DateTime? to = null);
+    Task<byte[]> BuildCashFlowPdfAsync(DateTime? from = null, DateTime? to = null);
+    Task<byte[]> BuildChannelPnlWorkbookAsync(DateTime? from = null, DateTime? to = null);
+    Task<byte[]> BuildChannelPnlPdfAsync(DateTime? from = null, DateTime? to = null);
+    Task<byte[]> BuildFxRevalWorkbookAsync(string? periodCode = null);
+    Task<byte[]> BuildFxRevalPdfAsync(string? periodCode = null);
+    Task<byte[]> BuildTax01GtgtWorkbookAsync(DateTime? from = null, DateTime? to = null);
+    Task<byte[]> BuildTax01GtgtPdfAsync(DateTime? from = null, DateTime? to = null);
 }
 
-public sealed class ExportService(IAccountingService acc) : IExportService
+public sealed class ExportService : IExportService
 {
-    private static readonly string PdfFont = OperatingSystem.IsLinux() ? "DejaVu Sans" : "Arial";
+    private readonly IAccountingService acc;
+    private readonly IEnterpriseModulesService? ent;
+
     private static readonly XLColor TealHeaderBg = XLColor.FromHtml("#0F766E");
     private static readonly XLColor SubtotalBg = XLColor.FromHtml("#F0FDFA");
     private static readonly XLColor BorderGray = XLColor.FromHtml("#CBD5E1");
 
     static ExportService()
     {
-        QuestPDF.Settings.License = LicenseType.Community;
+        LowMemPdfWriter.EnsureFontResolver();
+    }
+
+    public ExportService(IAccountingService acc) : this(acc, null) { }
+
+    [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
+    public ExportService(IAccountingService acc, IEnterpriseModulesService? ent)
+    {
+        this.acc = acc;
+        this.ent = ent;
     }
 
     private static string AccountTypeVi(AccountType type) => type switch
@@ -75,8 +97,7 @@ public sealed class ExportService(IAccountingService acc) : IExportService
         // 1. HeThongTaiKhoan
         var wsAcc = wb.Worksheets.Add("HeThongTaiKhoan");
         var accHeaders = new[] { "Mã TK", "Tên tài khoản", "Phân loại", "TK Cha", "Chế độ", "Trạng thái" };
-        for (int c = 0; c < accHeaders.Length; c++)
-            wsAcc.Cell(1, c + 1).Value = accHeaders[c];
+        for (int c = 0; c < accHeaders.Length; c++) wsAcc.Cell(1, c + 1).Value = accHeaders[c];
         StyleSheetHeader(wsAcc, accHeaders.Length);
         SetColumnWidths(wsAcc, 14, 42, 20, 12, 12, 16);
 
@@ -95,14 +116,12 @@ public sealed class ExportService(IAccountingService acc) : IExportService
         // 2. SoNhatKyChung
         var wsJournal = wb.Worksheets.Add("SoNhatKyChung");
         var jHeaders = new[] { "Số bút toán", "Ngày hạch toán", "Trạng thái", "Chứng từ gốc", "Diễn giải nghiệp vụ", "Mã TK", "Phát sinh Nợ", "Phát sinh Có", "Ghi chú" };
-        for (int c = 0; c < jHeaders.Length; c++)
-            wsJournal.Cell(1, c + 1).Value = jHeaders[c];
+        for (int c = 0; c < jHeaders.Length; c++) wsJournal.Cell(1, c + 1).Value = jHeaders[c];
         StyleSheetHeader(wsJournal, jHeaders.Length);
         SetColumnWidths(wsJournal, 18, 15, 14, 16, 40, 12, 18, 18, 28);
 
         r = 2;
-        decimal sumJDebit = 0;
-        decimal sumJCredit = 0;
+        decimal sumJDebit = 0, sumJCredit = 0;
         foreach (var e in entries.OrderBy(x => x.Date).ThenBy(x => x.Id))
         {
             foreach (var l in e.Lines)
@@ -132,11 +151,10 @@ public sealed class ExportService(IAccountingService acc) : IExportService
         wsJournal.Range(r, 1, r, 9).Style.Font.Bold = true;
         wsJournal.Range(r, 1, r, 9).Style.Fill.BackgroundColor = SubtotalBg;
 
-        // 3. CanDoiPhatSinh (6 cột)
+        // 3. CanDoiPhatSinh
         var wsTb = wb.Worksheets.Add("CanDoiPhatSinh");
         var tbHeaders = new[] { "Mã TK", "Tên tài khoản", "Phân loại", "Đầu kỳ Nợ", "Đầu kỳ Có", "Phát sinh Nợ", "Phát sinh Có", "Cuối kỳ Nợ", "Cuối kỳ Có" };
-        for (int c = 0; c < tbHeaders.Length; c++)
-            wsTb.Cell(1, c + 1).Value = tbHeaders[c];
+        for (int c = 0; c < tbHeaders.Length; c++) wsTb.Cell(1, c + 1).Value = tbHeaders[c];
         StyleSheetHeader(wsTb, tbHeaders.Length);
         SetColumnWidths(wsTb, 12, 38, 18, 16, 16, 16, 16, 16, 16);
 
@@ -166,11 +184,10 @@ public sealed class ExportService(IAccountingService acc) : IExportService
         wsTb.Range(r, 1, r, 9).Style.Font.Bold = true;
         wsTb.Range(r, 1, r, 9).Style.Fill.BackgroundColor = SubtotalBg;
 
-        // 4. BaoCaoKQKD (B02-DN đầy đủ 641 & 8211)
+        // 4. BaoCaoKQKD
         var wsPnl = wb.Worksheets.Add("BaoCaoKQKD");
         var pnlHeaders = new[] { "Chỉ tiêu (B02-DN)", "Tài khoản", "Số tiền (VND)" };
-        for (int c = 0; c < pnlHeaders.Length; c++)
-            wsPnl.Cell(1, c + 1).Value = pnlHeaders[c];
+        for (int c = 0; c < pnlHeaders.Length; c++) wsPnl.Cell(1, c + 1).Value = pnlHeaders[c];
         StyleSheetHeader(wsPnl, pnlHeaders.Length);
         SetColumnWidths(wsPnl, 48, 16, 22);
 
@@ -209,8 +226,7 @@ public sealed class ExportService(IAccountingService acc) : IExportService
         // 5. CanDoiKeToan
         var wsBs = wb.Worksheets.Add("CanDoiKeToan");
         var bsHeaders = new[] { "Phân mục (B01-DN)", "Mã TK", "Khoản mục", "Số tiền (VND)" };
-        for (int c = 0; c < bsHeaders.Length; c++)
-            wsBs.Cell(1, c + 1).Value = bsHeaders[c];
+        for (int c = 0; c < bsHeaders.Length; c++) wsBs.Cell(1, c + 1).Value = bsHeaders[c];
         StyleSheetHeader(wsBs, bsHeaders.Length);
         SetColumnWidths(wsBs, 20, 14, 44, 22);
 
@@ -265,239 +281,79 @@ public sealed class ExportService(IAccountingService acc) : IExportService
             _ => $"Tính đến ngày: {DateTime.Today:dd/MM/yyyy}"
         };
 
-        var doc = Document.Create(container =>
-        {
-            container.Page(page =>
+        using var pdf = new LowMemPdfWriter(
+            "MINIACCOUNTING — SỔ SÁCH KẾ TOÁN DOANH NGHIỆP (TT133 / TT200)",
+            "BÁO CÁO TÀI CHÍNH TỔNG HỢP (CĐPS 6 CỘT · B02-DN · B01-DN)",
+            periodText,
+            "Đơn vị tính: VND",
+            $"MiniAccounting · PdfSharpCore · Xuất lúc {DateTime.Now:dd/MM/yyyy HH:mm}",
+            landscape: false);
+
+        pdf.AddKpiRow(
+        [
+            ("Doanh thu thuần", $"{income.NetRevenue:#,##0} đ"),
+            ("Lợi nhuận gộp", $"{income.GrossProfit:#,##0} đ"),
+            ("Lợi nhuận sau thuế", $"{income.NetProfit:#,##0} đ"),
+            ("Tổng Tài sản", $"{bs.TotalAssets:#,##0} đ")
+        ]);
+
+        pdf.AddSectionHeading("I. BẢNG CÂN ĐỐI SỐ PHÁT SINH TÀI KHOẢN (6 CỘT)");
+        pdf.AddTable(
+            ["Mã TK", "Tên tài khoản", "Đầu Nợ", "Đầu Có", "PS Nợ", "PS Có", "Cuối Nợ", "Cuối Có"],
+            [0.65, 2.2, 0.9, 0.9, 0.95, 0.95, 0.95, 0.95],
+            trial.Select(row => (IReadOnlyList<string>)new[]
             {
-                page.Size(PageSizes.A4);
-                page.Margin(1.4f, Unit.Centimetre);
-                page.DefaultTextStyle(x => x.FontFamily(PdfFont).FontSize(8.5f).FontColor("#0F172A"));
+                row.Code, row.Name,
+                $"{row.OpeningDebit:#,##0}", $"{row.OpeningCredit:#,##0}",
+                $"{row.Debit:#,##0}", $"{row.Credit:#,##0}",
+                $"{row.ClosingDebit:#,##0}", $"{row.ClosingCredit:#,##0}"
+            }).ToList(),
+            footerRow: new[]
+            {
+                "TỔNG", "Cân đối Nợ = Có",
+                $"{trial.Sum(x => x.OpeningDebit):#,##0}", $"{trial.Sum(x => x.OpeningCredit):#,##0}",
+                $"{trial.Sum(x => x.Debit):#,##0}", $"{trial.Sum(x => x.Credit):#,##0}",
+                $"{trial.Sum(x => x.ClosingDebit):#,##0}", $"{trial.Sum(x => x.ClosingCredit):#,##0}"
+            },
+            rightAlign: [false, false, true, true, true, true, true, true]);
 
-                page.Header().Column(col =>
-                {
-                    col.Item().Row(row =>
-                    {
-                        row.RelativeItem().Column(left =>
-                        {
-                            left.Item().Text("MINIACCOUNTING — SỔ SÁCH KẾ TOÁN DOANH NGHIỆP").Bold().FontSize(10).FontColor("#0F766E");
-                            left.Item().Text("Chế độ Kế toán Thông tư 133/2016/TT-BTC · TT200 · TT88").FontSize(8).FontColor("#475569");
-                        });
-                        row.ConstantItem(175).AlignRight().Column(right =>
-                        {
-                            right.Item().Text("BÁO CÁO TÀI CHÍNH TỔNG HỢP").Bold().FontSize(9.5f).FontColor("#0F172A");
-                            right.Item().Text("Đơn vị tính: VND").FontSize(8).FontColor("#475569");
-                        });
-                    });
+        pdf.AddSectionHeading("II. BÁO CÁO KẾT QUẢ HOẠT ĐỘNG KINH DOANH (B02-DN)");
+        pdf.AddTable(
+            ["Chỉ tiêu", "Tài khoản", "Số tiền (VND)"],
+            [3.6, 1.0, 1.4],
+            new List<IReadOnlyList<string>>
+            {
+                new[] { "1. Doanh thu bán hàng và cung cấp dịch vụ", "TK 511", $"{income.Revenue:#,##0}" },
+                new[] { "2. Các khoản giảm trừ doanh thu", "TK 521", $"{income.Deductions:#,##0}" },
+                new[] { "3. Doanh thu thuần về bán hàng và CCDV", "(1 - 2)", $"{income.NetRevenue:#,##0}" },
+                new[] { "4. Giá vốn hàng bán", "TK 632", $"{income.Cogs:#,##0}" },
+                new[] { "5. Lợi nhuận gộp về bán hàng và CCDV", "(3 - 4)", $"{income.GrossProfit:#,##0}" },
+                new[] { "6. Doanh thu hoạt động tài chính", "TK 515", $"{income.FinRevenue:#,##0}" },
+                new[] { "7. Chi phí tài chính", "TK 635", $"{income.FinExpense:#,##0}" },
+                new[] { "8. Chi phí bán hàng (Sàn, Ads, KOC)", "TK 641", $"{income.SellingExpense:#,##0}" },
+                new[] { "9. Chi phí quản lý doanh nghiệp", "TK 642", $"{income.AdminExpense:#,##0}" },
+                new[] { "10. Lợi nhuận thuần từ HĐKD", "(5+6-7-8-9)", $"{income.OperatingProfit:#,##0}" },
+                new[] { "11. Chi phí thuế TNDN hiện hành", "TK 8211", $"{income.CitExpense:#,##0}" }
+            },
+            footerRow: new[] { "12. LỢI NHUẬN SAU THUẾ TNDN", "(10 - 11)", $"{income.NetProfit:#,##0}" },
+            rightAlign: [false, false, true]);
 
-                    col.Item().PaddingTop(6).BorderBottom(1.5f).BorderColor("#0F766E").PaddingBottom(6).Column(title =>
-                    {
-                        title.Item().AlignCenter().Text("BÁO CÁO TÀI CHÍNH TỔNG HỢP").Bold().FontSize(13.5f).FontColor("#0F172A");
-                        title.Item().AlignCenter().Text(periodText).FontSize(8.5f).FontColor("#475569");
-                    });
-                });
+        pdf.AddSectionHeading("III. BẢNG CÂN ĐỐI KẾ TOÁN (B01-DN)");
+        var bsRows = new List<IReadOnlyList<string>>();
+        foreach (var a in bs.Assets) bsRows.Add(new[] { "Tài sản", a.Code, a.Name, $"{a.Amount:#,##0}" });
+        bsRows.Add(new[] { "Tài sản", "∑", "TỔNG CỘNG TÀI SẢN", $"{bs.TotalAssets:#,##0}" });
+        foreach (var l in bs.Liabilities) bsRows.Add(new[] { "Nợ phải trả", l.Code, l.Name, $"{l.Amount:#,##0}" });
+        foreach (var eq in bs.Equity) bsRows.Add(new[] { "Vốn CSH", eq.Code, eq.Name, $"{eq.Amount:#,##0}" });
 
-                page.Content().PaddingVertical(10).Column(body =>
-                {
-                    body.Spacing(12);
+        pdf.AddTable(
+            ["Phần", "Mã TK", "Khoản mục", "Số tiền (VND)"],
+            [1.0, 0.65, 3.0, 1.35],
+            bsRows,
+            footerRow: new[] { "Nguồn vốn", "∑", "TỔNG CỘNG NGUỒN VỐN", $"{(bs.TotalLiab + bs.TotalEquity):#,##0}" },
+            rightAlign: [false, false, false, true]);
 
-                    // I. CĐPS 6 cột
-                    body.Item().Column(sec =>
-                    {
-                        sec.Item().PaddingBottom(4).Text("I. BẢNG CÂN ĐỐI SỐ PHÁT SINH TÀI KHOẢN (6 CỘT)").Bold().FontSize(10).FontColor("#0F766E");
-                        sec.Item().Table(table =>
-                        {
-                            table.ColumnsDefinition(cols =>
-                            {
-                                cols.ConstantColumn(38);
-                                cols.RelativeColumn(2.4f);
-                                cols.ConstantColumn(60);
-                                cols.ConstantColumn(60);
-                                cols.ConstantColumn(64);
-                                cols.ConstantColumn(64);
-                                cols.ConstantColumn(64);
-                                cols.ConstantColumn(64);
-                            });
-
-                            static IContainer HCell(IContainer c) => c.Background("#0F766E").Padding(4).DefaultTextStyle(x => x.FontColor("#FFFFFF").Bold().FontSize(7.5f));
-                            static IContainer DCell(IContainer c) => c.BorderBottom(0.5f).BorderColor("#E2E8F0").PaddingVertical(3.5f).PaddingHorizontal(4);
-                            static IContainer TCell(IContainer c) => c.Background("#F0FDFA").BorderTop(1).BorderBottom(1).BorderColor("#0F766E").Padding(4).DefaultTextStyle(x => x.Bold().FontSize(7.8f));
-
-                            table.Header(h =>
-                            {
-                                h.Cell().Element(HCell).Text("Mã TK");
-                                h.Cell().Element(HCell).Text("Tên tài khoản");
-                                h.Cell().Element(HCell).AlignRight().Text("Đầu Nợ");
-                                h.Cell().Element(HCell).AlignRight().Text("Đầu Có");
-                                h.Cell().Element(HCell).AlignRight().Text("PS Nợ");
-                                h.Cell().Element(HCell).AlignRight().Text("PS Có");
-                                h.Cell().Element(HCell).AlignRight().Text("Cuối Nợ");
-                                h.Cell().Element(HCell).AlignRight().Text("Cuối Có");
-                            });
-
-                            foreach (var row in trial)
-                            {
-                                table.Cell().Element(DCell).Text(row.Code).Bold();
-                                table.Cell().Element(DCell).Text(row.Name);
-                                table.Cell().Element(DCell).AlignRight().Text($"{row.OpeningDebit:#,##0}");
-                                table.Cell().Element(DCell).AlignRight().Text($"{row.OpeningCredit:#,##0}");
-                                table.Cell().Element(DCell).AlignRight().Text($"{row.Debit:#,##0}");
-                                table.Cell().Element(DCell).AlignRight().Text($"{row.Credit:#,##0}");
-                                table.Cell().Element(DCell).AlignRight().Text($"{row.ClosingDebit:#,##0}");
-                                table.Cell().Element(DCell).AlignRight().Text($"{row.ClosingCredit:#,##0}");
-                            }
-
-                            table.Cell().ColumnSpan(2).Element(TCell).AlignRight().Text("TỔNG CỘNG");
-                            table.Cell().Element(TCell).AlignRight().Text($"{trial.Sum(x => x.OpeningDebit):#,##0}");
-                            table.Cell().Element(TCell).AlignRight().Text($"{trial.Sum(x => x.OpeningCredit):#,##0}");
-                            table.Cell().Element(TCell).AlignRight().Text($"{trial.Sum(x => x.Debit):#,##0}");
-                            table.Cell().Element(TCell).AlignRight().Text($"{trial.Sum(x => x.Credit):#,##0}");
-                            table.Cell().Element(TCell).AlignRight().Text($"{trial.Sum(x => x.ClosingDebit):#,##0}");
-                            table.Cell().Element(TCell).AlignRight().Text($"{trial.Sum(x => x.ClosingCredit):#,##0}");
-                        });
-                    });
-
-                    // II. B02-DN
-                    body.Item().ShowEntire().Column(sec =>
-                    {
-                        sec.Item().PaddingBottom(4).Text("II. BÁO CÁO KẾT QUẢ HOẠT ĐỘNG KINH DOANH (B02-DN)").Bold().FontSize(10).FontColor("#0F766E");
-                        sec.Item().Table(table =>
-                        {
-                            table.ColumnsDefinition(cols =>
-                            {
-                                cols.RelativeColumn(4);
-                                cols.ConstantColumn(80);
-                                cols.ConstantColumn(110);
-                            });
-
-                            static IContainer HCell(IContainer c) => c.Background("#0F766E").Padding(5).DefaultTextStyle(x => x.FontColor("#FFFFFF").Bold().FontSize(8.2f));
-                            static IContainer DCell(IContainer c) => c.BorderBottom(0.5f).BorderColor("#E2E8F0").PaddingVertical(4).PaddingHorizontal(5);
-                            static IContainer BCell(IContainer c) => c.Background("#F0FDFA").BorderBottom(0.75f).BorderColor("#0F766E").PaddingVertical(4).PaddingHorizontal(5).DefaultTextStyle(x => x.Bold());
-
-                            table.Header(h =>
-                            {
-                                h.Cell().Element(HCell).Text("Chỉ tiêu");
-                                h.Cell().Element(HCell).AlignCenter().Text("Tài khoản");
-                                h.Cell().Element(HCell).AlignRight().Text("Số tiền (VND)");
-                            });
-
-                            var items = new (string Name, string Code, decimal Val, bool Highlight)[]
-                            {
-                                ("1. Doanh thu bán hàng và cung cấp dịch vụ", "TK 511", income.Revenue, false),
-                                ("2. Giảm trừ doanh thu", "TK 521", income.Deductions, false),
-                                ("3. Doanh thu thuần", "(1 - 2)", income.NetRevenue, true),
-                                ("4. Giá vốn hàng bán", "TK 632", income.Cogs, false),
-                                ("5. Lợi nhuận gộp về bán hàng và CCDV", "(3 - 4)", income.GrossProfit, true),
-                                ("6. Doanh thu hoạt động tài chính", "TK 515", income.FinRevenue, false),
-                                ("7. Chi phí tài chính", "TK 635", income.FinExpense, false),
-                                ("8. Chi phí bán hàng", "TK 641", income.SellingExpense, false),
-                                ("9. Chi phí quản lý doanh nghiệp", "TK 642", income.AdminExpense, false),
-                                ("10. Lợi nhuận thuần từ hoạt động kinh doanh", "(5+6-7-8-9)", income.OperatingProfit, true),
-                                ("11. Chi phí thuế TNDN hiện hành", "TK 8211", income.CitExpense, false),
-                                ("12. Lợi nhuận sau thuế TNDN", "(10 - 11)", income.NetProfit, true)
-                            };
-
-                            foreach (var it in items)
-                            {
-                                var style = it.Highlight ? (Func<IContainer, IContainer>)BCell : DCell;
-                                table.Cell().Element(style).Text(it.Name);
-                                table.Cell().Element(style).AlignCenter().Text(it.Code);
-                                table.Cell().Element(style).AlignRight().Text($"{it.Val:#,##0}");
-                            }
-                        });
-                    });
-
-                    // III. B01-DN
-                    body.Item().ShowEntire().Column(sec =>
-                    {
-                        sec.Item().PaddingBottom(4).Text("III. BẢNG CÂN ĐỐI KẾ TOÁN (B01-DN)").Bold().FontSize(10).FontColor("#0F766E");
-                        sec.Item().Table(table =>
-                        {
-                            table.ColumnsDefinition(cols =>
-                            {
-                                cols.ConstantColumn(85);
-                                cols.ConstantColumn(50);
-                                cols.RelativeColumn(3);
-                                cols.ConstantColumn(110);
-                            });
-
-                            static IContainer HCell(IContainer c) => c.Background("#0F766E").Padding(5).DefaultTextStyle(x => x.FontColor("#FFFFFF").Bold().FontSize(8.2f));
-                            static IContainer DCell(IContainer c) => c.BorderBottom(0.5f).BorderColor("#E2E8F0").PaddingVertical(4).PaddingHorizontal(5);
-                            static IContainer TCell(IContainer c) => c.Background("#F0FDFA").BorderTop(1).BorderBottom(1).BorderColor("#0F766E").Padding(5).DefaultTextStyle(x => x.Bold());
-
-                            table.Header(h =>
-                            {
-                                h.Cell().Element(HCell).Text("Phần");
-                                h.Cell().Element(HCell).Text("Mã TK");
-                                h.Cell().Element(HCell).Text("Khoản mục");
-                                h.Cell().Element(HCell).AlignRight().Text("Số tiền (VND)");
-                            });
-
-                            foreach (var a in bs.Assets)
-                            {
-                                table.Cell().Element(DCell).Text("Tài sản");
-                                table.Cell().Element(DCell).Text(a.Code).Bold();
-                                table.Cell().Element(DCell).Text(a.Name);
-                                table.Cell().Element(DCell).AlignRight().Text($"{a.Amount:#,##0}");
-                            }
-                            table.Cell().ColumnSpan(3).Element(TCell).AlignRight().Text("TỔNG CỘNG TÀI SẢN");
-                            table.Cell().Element(TCell).AlignRight().Text($"{bs.TotalAssets:#,##0}");
-
-                            foreach (var l in bs.Liabilities)
-                            {
-                                table.Cell().Element(DCell).Text("Nợ phải trả");
-                                table.Cell().Element(DCell).Text(l.Code).Bold();
-                                table.Cell().Element(DCell).Text(l.Name);
-                                table.Cell().Element(DCell).AlignRight().Text($"{l.Amount:#,##0}");
-                            }
-                            foreach (var eq in bs.Equity)
-                            {
-                                table.Cell().Element(DCell).Text("Vốn CSH");
-                                table.Cell().Element(DCell).Text(eq.Code).Bold();
-                                table.Cell().Element(DCell).Text(eq.Name);
-                                table.Cell().Element(DCell).AlignRight().Text($"{eq.Amount:#,##0}");
-                            }
-                            table.Cell().ColumnSpan(3).Element(TCell).AlignRight().Text("TỔNG CỘNG NGUỒN VỐN (Nợ + Vốn CSH)");
-                            table.Cell().Element(TCell).AlignRight().Text($"{(bs.TotalLiab + bs.TotalEquity):#,##0}");
-                        });
-                    });
-
-                    body.Item().ShowEntire().PaddingTop(10).Column(sig =>
-                    {
-                        sig.Item().AlignRight().PaddingBottom(6)
-                            .Text($"Ngày {DateTime.Today:dd} tháng {DateTime.Today:MM} năm {DateTime.Today:yyyy}")
-                            .Italic().FontSize(8.5f).FontColor("#475569");
-                        sig.Item().Row(row =>
-                        {
-                            void SigCol(string title, string sub)
-                            {
-                                row.RelativeItem().AlignCenter().Column(c =>
-                                {
-                                    c.Item().AlignCenter().Text(title).Bold().FontSize(9);
-                                    c.Item().AlignCenter().Text(sub).Italic().FontSize(8).FontColor("#64748B");
-                                    c.Item().Height(42);
-                                    c.Item().AlignCenter().Text("........................................").FontSize(8).FontColor("#94A3B8");
-                                });
-                            }
-                            SigCol("Người lập biểu", "(Ký, ghi rõ họ tên)");
-                            SigCol("Kế toán trưởng", "(Ký, ghi rõ họ tên)");
-                            SigCol("Giám đốc", "(Ký, họ tên, đóng dấu)");
-                        });
-                    });
-                });
-
-                page.Footer().BorderTop(0.5f).BorderColor("#CBD5E1").PaddingTop(4).Row(row =>
-                {
-                    row.RelativeItem().Text($"MiniAccounting — Xuất lúc {DateTime.Now:dd/MM/yyyy HH:mm}").FontSize(8).FontColor("#64748B");
-                    row.RelativeItem().AlignRight().Text(x =>
-                    {
-                        x.DefaultTextStyle(s => s.FontSize(8).FontColor("#64748B"));
-                        x.Span("Trang "); x.CurrentPageNumber(); x.Span(" / "); x.TotalPages();
-                    });
-                });
-            });
-        });
-
-        return doc.GeneratePdf();
+        pdf.AddThreeSignatures($"Ngày {DateTime.Today:dd} tháng {DateTime.Today:MM} năm {DateTime.Today:yyyy}");
+        return pdf.Finish();
     }
 
     public async Task<byte[]?> BuildVoucherPdfAsync(int entryId)
@@ -506,123 +362,46 @@ public sealed class ExportService(IAccountingService acc) : IExportService
         if (entry == null) return null;
         var accounts = (await acc.GetAccountsAsync()).ToDictionary(a => a.Code, a => a.Name);
 
-        var doc = Document.Create(container =>
-        {
-            container.Page(page =>
+        using var pdf = new LowMemPdfWriter(
+            "MINIACCOUNTING — MẪU SỐ 01-TT (TT133 / TT200)",
+            $"PHIẾU KẾ TOÁN / CHỨNG TỪ GHI SỔ {entry.EntryNo}",
+            $"Ngày {entry.Date:dd} tháng {entry.Date:MM} năm {entry.Date:yyyy} · Trạng thái: {entry.Status}",
+            $"Số CT: {entry.EntryNo}",
+            $"Chứng từ {entry.EntryNo} · MiniAccounting PdfSharpCore",
+            landscape: false);
+
+        pdf.AddKeyValueGridWithQr(
+        [
+            ("Số bút toán", entry.EntryNo),
+            ("Ngày hạch toán", entry.Date.ToString("dd/MM/yyyy")),
+            ("Chứng từ gốc", string.IsNullOrWhiteSpace(entry.RefNo) ? "Ghi sổ nội bộ" : entry.RefNo),
+            ("Người lập / Duyệt", $"{entry.CreatedBy} / {entry.ApprovedBy ?? "—"}"),
+            ("Loại chứng từ", entry.EntryType),
+            ("Tổng phát sinh", $"{entry.TotalDebit:#,##0} VND")
+        ], $"MINIACC|{entry.EntryNo}|{entry.TotalDebit:0}", entry.EntryNo);
+
+        pdf.AddNoteBox("Diễn giải nghiệp vụ", entry.Description);
+        pdf.AddSectionHeading($"CHI TIẾT ĐỊNH KHOẢN ({entry.Lines.Count} DÒNG)");
+
+        pdf.AddTable(
+            ["STT", "TK Nợ", "TK Có", "Tên tài khoản", "Ghi chú", "Số tiền Nợ", "Số tiền Có"],
+            [0.4, 0.6, 0.6, 1.8, 1.5, 1.0, 1.0],
+            entry.Lines.Select((l, idx) => (IReadOnlyList<string>)new[]
             {
-                page.Size(PageSizes.A4);
-                page.Margin(1.5f, Unit.Centimetre);
-                page.DefaultTextStyle(x => x.FontFamily(PdfFont).FontSize(9.5f).FontColor("#0F172A"));
+                (idx + 1).ToString(),
+                l.Debit > 0 ? l.AccountCode : "",
+                l.Credit > 0 ? l.AccountCode : "",
+                accounts.GetValueOrDefault(l.AccountCode, ""),
+                l.Note ?? "",
+                l.Debit > 0 ? $"{l.Debit:#,##0}" : "—",
+                l.Credit > 0 ? $"{l.Credit:#,##0}" : "—"
+            }).ToList(),
+            footerRow: new[] { "", "", "", "TỔNG CỘNG PHÁT SINH (VND)", "", $"{entry.TotalDebit:#,##0}", $"{entry.TotalCredit:#,##0}" },
+            rightAlign: [false, false, false, false, false, true, true]);
 
-                page.Header().Column(col =>
-                {
-                    col.Item().Row(row =>
-                    {
-                        row.RelativeItem().Column(left =>
-                        {
-                            left.Item().Text("MINIACCOUNTING — KẾ TOÁN DOANH NGHIỆP").Bold().FontSize(10).FontColor("#0F766E");
-                            left.Item().Text("Chế độ kế toán theo Thông tư 133/2016/TT-BTC").FontSize(8.5f).FontColor("#475569");
-                        });
-                        row.ConstantItem(180).AlignRight().Column(right =>
-                        {
-                            right.Item().Text("Mẫu số: 01-TT (TT133)").Bold().FontSize(9);
-                            right.Item().Text($"Số chứng từ: {entry.EntryNo}").FontSize(9).FontColor("#0F766E").Bold();
-                        });
-                    });
-                    col.Item().PaddingTop(8).BorderBottom(1.5f).BorderColor("#0F766E").PaddingBottom(8).Column(title =>
-                    {
-                        title.Item().AlignCenter().Text("PHIẾU KẾ TOÁN / CHỨNG TỪ GHI SỔ").Bold().FontSize(15).FontColor("#0F172A");
-                        title.Item().AlignCenter().Text($"Ngày {entry.Date:dd} tháng {entry.Date:MM} năm {entry.Date:yyyy} · Trạng thái: {entry.Status}").Italic().FontSize(9).FontColor("#475569");
-                    });
-                });
-
-                page.Content().PaddingVertical(12).Column(body =>
-                {
-                    body.Spacing(12);
-                    body.Item().Background("#F8FAFC").Border(0.75f).BorderColor("#CBD5E1").Padding(10).Column(meta =>
-                    {
-                        meta.Spacing(4);
-                        meta.Item().Row(r =>
-                        {
-                            r.RelativeItem().Text(t => { t.Span("Số bút toán: ").Bold(); t.Span(entry.EntryNo); });
-                            r.RelativeItem().Text(t => { t.Span("Ngày hạch toán: ").Bold(); t.Span(entry.Date.ToString("dd/MM/yyyy")); });
-                        });
-                        meta.Item().Row(r =>
-                        {
-                            r.RelativeItem().Text(t => { t.Span("Chứng từ gốc: ").Bold(); t.Span(string.IsNullOrWhiteSpace(entry.RefNo) ? "Ghi sổ nội bộ" : entry.RefNo); });
-                            r.RelativeItem().Text(t => { t.Span("Người lập / Duyệt: ").Bold(); t.Span($"{entry.CreatedBy} / {entry.ApprovedBy ?? "—"}"); });
-                        });
-                        meta.Item().Text(t => { t.Span("Diễn giải nghiệp vụ: ").Bold(); t.Span(entry.Description); });
-                    });
-
-                    body.Item().Table(table =>
-                    {
-                        table.ColumnsDefinition(cols =>
-                        {
-                            cols.ConstantColumn(30);
-                            cols.ConstantColumn(48);
-                            cols.ConstantColumn(48);
-                            cols.RelativeColumn(2.2f);
-                            cols.RelativeColumn(1.8f);
-                            cols.ConstantColumn(82);
-                            cols.ConstantColumn(82);
-                        });
-
-                        static IContainer HCell(IContainer c) => c.Background("#0F766E").Padding(5).DefaultTextStyle(x => x.FontColor("#FFFFFF").Bold().FontSize(8.5f));
-                        static IContainer DCell(IContainer c) => c.BorderBottom(0.5f).BorderColor("#E2E8F0").PaddingVertical(5).PaddingHorizontal(5);
-                        static IContainer TCell(IContainer c) => c.Background("#F0FDFA").BorderTop(1).BorderBottom(1).BorderColor("#0F766E").Padding(5).DefaultTextStyle(x => x.Bold());
-
-                        table.Header(h =>
-                        {
-                            h.Cell().Element(HCell).AlignCenter().Text("STT");
-                            h.Cell().Element(HCell).AlignCenter().Text("TK Nợ");
-                            h.Cell().Element(HCell).AlignCenter().Text("TK Có");
-                            h.Cell().Element(HCell).Text("Tên tài khoản");
-                            h.Cell().Element(HCell).Text("Ghi chú");
-                            h.Cell().Element(HCell).AlignRight().Text("Số tiền Nợ");
-                            h.Cell().Element(HCell).AlignRight().Text("Số tiền Có");
-                        });
-
-                        int idx = 1;
-                        foreach (var l in entry.Lines)
-                        {
-                            var accName = accounts.GetValueOrDefault(l.AccountCode, "");
-                            table.Cell().Element(DCell).AlignCenter().Text(idx.ToString());
-                            table.Cell().Element(DCell).AlignCenter().Text(l.Debit > 0 ? l.AccountCode : "").Bold();
-                            table.Cell().Element(DCell).AlignCenter().Text(l.Credit > 0 ? l.AccountCode : "").Bold();
-                            table.Cell().Element(DCell).Text(accName);
-                            table.Cell().Element(DCell).Text(l.Note ?? "");
-                            table.Cell().Element(DCell).AlignRight().Text(l.Debit > 0 ? $"{l.Debit:#,##0}" : "—");
-                            table.Cell().Element(DCell).AlignRight().Text(l.Credit > 0 ? $"{l.Credit:#,##0}" : "—");
-                            idx++;
-                        }
-
-                        table.Cell().ColumnSpan(5).Element(TCell).AlignRight().Text("TỔNG CỘNG PHÁT SINH (VND)");
-                        table.Cell().Element(TCell).AlignRight().Text($"{entry.TotalDebit:#,##0}");
-                        table.Cell().Element(TCell).AlignRight().Text($"{entry.TotalCredit:#,##0}");
-                    });
-
-                    body.Item().Text(t =>
-                    {
-                        t.DefaultTextStyle(s => s.FontSize(9).FontColor(entry.IsBalanced ? "#059669" : "#DC2626"));
-                        t.Span("Bằng chữ: ").Bold();
-                        t.Span(Tt78XmlService.DocSoTienBangChu(entry.TotalDebit));
-                    });
-                });
-
-                page.Footer().BorderTop(0.5f).BorderColor("#CBD5E1").PaddingTop(4).Row(row =>
-                {
-                    row.RelativeItem().Text($"Chứng từ {entry.EntryNo} — MiniAccounting").FontSize(8).FontColor("#64748B");
-                    row.RelativeItem().AlignRight().Text(x =>
-                    {
-                        x.DefaultTextStyle(s => s.FontSize(8).FontColor("#64748B"));
-                        x.Span("Trang "); x.CurrentPageNumber(); x.Span(" / "); x.TotalPages();
-                    });
-                });
-            });
-        });
-
-        return doc.GeneratePdf();
+        pdf.AddNoteBox("Số tiền bằng chữ", Tt78XmlService.DocSoTienBangChu(entry.TotalDebit));
+        pdf.AddThreeSignatures($"Ngày {entry.Date:dd} tháng {entry.Date:MM} năm {entry.Date:yyyy}");
+        return pdf.Finish();
     }
 
     public async Task<byte[]> BuildPartnersWorkbookAsync()
@@ -750,48 +529,313 @@ public sealed class ExportService(IAccountingService acc) : IExportService
             }).ToList());
     }
 
+    // ==================== Wave 2 & Wave 3 Exports ====================
+
+    public async Task<byte[]> BuildFixedAssetsWorkbookAsync()
+    {
+        var svc = ent ?? throw new InvalidOperationException("Enterprise service unavailable.");
+        var assets = (await svc.QueryFixedAssetsAsync(null, null, null, 1, 50)).Items;
+        var runs = await svc.GetDepreciationRunsAsync();
+
+        using var wb = new XLWorkbook();
+        var ws = wb.Worksheets.Add("BangKhauHaoTSCD");
+        var headers = new[] { "Mã TS", "Tên TSCĐ / CCDC", "Nhóm", "Bộ phận", "Nguyên giá", "Số tháng", "KH / Tháng", "HM Lũy kế", "Giá trị còn lại", "Trạng thái" };
+        for (int i = 0; i < headers.Length; i++) ws.Cell(1, i + 1).Value = headers[i];
+        StyleSheetHeader(ws, headers.Length);
+        SetColumnWidths(ws, 16, 38, 16, 12, 18, 11, 16, 18, 18, 16);
+        int r = 2;
+        foreach (var a in assets)
+        {
+            ws.Cell(r, 1).Value = a.AssetCode; ws.Cell(r, 2).Value = a.AssetName;
+            ws.Cell(r, 3).Value = a.AssetGroup; ws.Cell(r, 4).Value = a.CostCenterCode ?? "HQ";
+            ws.Cell(r, 5).Value = a.OriginalCost; ws.Cell(r, 6).Value = a.UsefulLifeMonths;
+            ws.Cell(r, 7).Value = a.MonthlyDepreciation; ws.Cell(r, 8).Value = a.AccumulatedDep;
+            ws.Cell(r, 9).Value = a.NetBookValue; ws.Cell(r, 10).Value = a.Status;
+            foreach (var c in new[] { 5, 7, 8, 9 }) ws.Cell(r, c).Style.NumberFormat.Format = "#,##0";
+            r++;
+        }
+
+        var wsRuns = wb.Worksheets.Add("LichSuKhauHaoTT45");
+        var rh = new[] { "Kỳ KH", "Ngày chạy", "Số TS", "Tổng khấu hao (VND)", "Số bút toán", "Trạng thái" };
+        for (int i = 0; i < rh.Length; i++) wsRuns.Cell(1, i + 1).Value = rh[i];
+        StyleSheetHeader(wsRuns, rh.Length);
+        SetColumnWidths(wsRuns, 14, 15, 10, 22, 18, 14);
+        int rr = 2;
+        foreach (var run in runs)
+        {
+            wsRuns.Cell(rr, 1).Value = run.PeriodCode;
+            wsRuns.Cell(rr, 2).Value = run.RunDate.ToString("dd/MM/yyyy");
+            wsRuns.Cell(rr, 3).Value = run.AssetCount;
+            wsRuns.Cell(rr, 4).Value = run.TotalDepreciation;
+            wsRuns.Cell(rr, 4).Style.NumberFormat.Format = "#,##0";
+            wsRuns.Cell(rr, 5).Value = run.EntryNo ?? "";
+            wsRuns.Cell(rr, 6).Value = run.Status;
+            rr++;
+        }
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        return ms.ToArray();
+    }
+
+    public async Task<byte[]> BuildFixedAssetsPdfAsync()
+    {
+        var svc = ent ?? throw new InvalidOperationException("Enterprise service unavailable.");
+        var assets = (await svc.QueryFixedAssetsAsync(null, null, null, 1, 50)).Items;
+        return BuildSimpleTablePdf(
+            "BẢNG QUẢN LÝ TÀI SẢN CỐ ĐỊNH (211/213) & PHÂN BỔ CCDC (242) — TT45",
+            $"Tổng nguyên giá: {assets.Sum(a => a.OriginalCost):#,##0}đ · Giá trị còn lại: {assets.Sum(a => a.NetBookValue):#,##0}đ",
+            ["Mã TS", "Tên TSCĐ / CCDC", "Bộ phận", "Nguyên giá", "KH/Tháng", "Lũy kế", "Còn lại", "Trạng thái"],
+            assets.Select(a => new[]
+            {
+                a.AssetCode, a.AssetName, a.CostCenterCode ?? "HQ",
+                $"{a.OriginalCost:#,##0}", $"{a.MonthlyDepreciation:#,##0}",
+                $"{a.AccumulatedDep:#,##0}", $"{a.NetBookValue:#,##0}", a.Status
+            }).ToList());
+    }
+
+    public async Task<byte[]> BuildCashBankWorkbookAsync(int? bankAccountId = null, DateTime? from = null, DateTime? to = null)
+    {
+        var svc = ent ?? throw new InvalidOperationException("Enterprise service unavailable.");
+        var book = await svc.GetCashBankBookAsync(bankAccountId, from, to);
+        using var wb = new XLWorkbook();
+        var ws = wb.Worksheets.Add("SoQuy_TienGui_S07_S08");
+        var headers = new[] { "Ngày", "Số CT", "Tham chiếu", "Diễn giải", "Thu (Nợ)", "Chi (Có)", "Tồn lũy kế" };
+        for (int i = 0; i < headers.Length; i++) ws.Cell(1, i + 1).Value = headers[i];
+        StyleSheetHeader(ws, headers.Length);
+        SetColumnWidths(ws, 14, 18, 18, 42, 18, 18, 20);
+        int r = 2;
+        foreach (var l in book.BookLines)
+        {
+            ws.Cell(r, 1).Value = l.Date.ToString("dd/MM/yyyy");
+            ws.Cell(r, 2).Value = l.EntryNo; ws.Cell(r, 3).Value = l.RefNo;
+            ws.Cell(r, 4).Value = l.Description;
+            ws.Cell(r, 5).Value = l.Receipt; ws.Cell(r, 6).Value = l.Payment; ws.Cell(r, 7).Value = l.RunningBalance;
+            for (int c = 5; c <= 7; c++) ws.Cell(r, c).Style.NumberFormat.Format = "#,##0";
+            r++;
+        }
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        return ms.ToArray();
+    }
+
+    public async Task<byte[]> BuildCashBankPdfAsync(int? bankAccountId = null, DateTime? from = null, DateTime? to = null)
+    {
+        var svc = ent ?? throw new InvalidOperationException("Enterprise service unavailable.");
+        var book = await svc.GetCashBankBookAsync(bankAccountId, from, to);
+        var kindName = book.Account.AccountKind == "Cash" ? "SỔ QUỸ TIỀN MẶT (S07-DN)" : "SỔ TIỀN GỬI NGÂN HÀNG (S08-DN)";
+        return BuildSimpleTablePdf(
+            $"{kindName} — {book.Account.Code} ({book.Account.BankName})",
+            $"Tồn đầu: {book.OpeningBalance:#,##0}đ · Thu: {book.TotalReceipts:#,##0}đ · Chi: {book.TotalPayments:#,##0}đ · Tồn cuối: {book.ClosingBalance:#,##0}đ",
+            ["Ngày", "Số BT", "Tham chiếu", "Diễn giải", "Thu (VND)", "Chi (VND)", "Tồn lũy kế"],
+            book.BookLines.Select(l => new[]
+            {
+                l.Date.ToString("dd/MM/yyyy"), l.EntryNo, l.RefNo, l.Description,
+                $"{l.Receipt:#,##0}", $"{l.Payment:#,##0}", $"{l.RunningBalance:#,##0}"
+            }).ToList());
+    }
+
+    public async Task<byte[]> BuildCashFlowWorkbookAsync(DateTime? from = null, DateTime? to = null)
+    {
+        var svc = ent ?? throw new InvalidOperationException("Enterprise service unavailable.");
+        var cf = await svc.GetCashFlowStatementAsync(from, to);
+        using var wb = new XLWorkbook();
+        var ws = wb.Worksheets.Add("LuuChuyenTienTe_B03");
+        var headers = new[] { "Mã CT", "Chỉ tiêu (B03-DN Phương pháp Trực tiếp)", "Phân mục", "TK đối ứng", "Số tiền (VND)" };
+        for (int i = 0; i < headers.Length; i++) ws.Cell(1, i + 1).Value = headers[i];
+        StyleSheetHeader(ws, headers.Length);
+        SetColumnWidths(ws, 10, 50, 12, 22, 22);
+        int r = 2;
+        foreach (var l in cf.Lines)
+        {
+            ws.Cell(r, 1).Value = l.Code; ws.Cell(r, 2).Value = l.Label;
+            ws.Cell(r, 3).Value = l.Section; ws.Cell(r, 4).Value = l.ContraAccounts;
+            ws.Cell(r, 5).Value = l.Amount; ws.Cell(r, 5).Style.NumberFormat.Format = "#,##0";
+            if (l.IsSubtotal) { ws.Range(r, 1, r, 5).Style.Font.Bold = true; ws.Range(r, 1, r, 5).Style.Fill.BackgroundColor = SubtotalBg; }
+            r++;
+        }
+        var wsFc = wb.Worksheets.Add("DuBaoDongTien13Tuan");
+        var fh = new[] { "Tuần", "Từ ngày", "Đến ngày", "Tồn đầu tuần", "Thu dự kiến", "Chi dự kiến", "Tồn cuối tuần" };
+        for (int i = 0; i < fh.Length; i++) wsFc.Cell(1, i + 1).Value = fh[i];
+        StyleSheetHeader(wsFc, fh.Length);
+        SetColumnWidths(wsFc, 16, 14, 14, 18, 18, 18, 18);
+        int rf = 2;
+        foreach (var w in cf.Forecast13Weeks)
+        {
+            wsFc.Cell(rf, 1).Value = w.WeekLabel;
+            wsFc.Cell(rf, 2).Value = w.StartDate.ToString("dd/MM/yyyy");
+            wsFc.Cell(rf, 3).Value = w.EndDate.ToString("dd/MM/yyyy");
+            wsFc.Cell(rf, 4).Value = w.OpeningCash; wsFc.Cell(rf, 5).Value = w.ExpectedInflow;
+            wsFc.Cell(rf, 6).Value = w.ExpectedOutflow; wsFc.Cell(rf, 7).Value = w.ClosingCash;
+            for (int c = 4; c <= 7; c++) wsFc.Cell(rf, c).Style.NumberFormat.Format = "#,##0";
+            rf++;
+        }
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        return ms.ToArray();
+    }
+
+    public async Task<byte[]> BuildCashFlowPdfAsync(DateTime? from = null, DateTime? to = null)
+    {
+        var svc = ent ?? throw new InvalidOperationException("Enterprise service unavailable.");
+        var cf = await svc.GetCashFlowStatementAsync(from, to);
+        return BuildSimpleTablePdf(
+            "BÁO CÁO LƯU CHUYỂN TIỀN TỆ (B03-DN — PHƯƠNG PHÁP TRỰC TIẾP)",
+            $"Kỳ {cf.From:dd/MM/yyyy} – {cf.To:dd/MM/yyyy} · CFO: {cf.Cfo:#,##0}đ · Tiền cuối kỳ: {cf.ClosingCash:#,##0}đ (Khớp B01: {(cf.IsReconciled ? "Đạt" : "Lệch")})",
+            ["Mã", "Chỉ tiêu B03-DN", "Nhóm", "TK đối ứng", "Giá trị (VND)"],
+            cf.Lines.Select(l => new[] { l.Code, l.Label, l.Section, l.ContraAccounts, $"{l.Amount:#,##0}" }).ToList());
+    }
+
+    public async Task<byte[]> BuildChannelPnlWorkbookAsync(DateTime? from = null, DateTime? to = null)
+    {
+        var svc = ent ?? throw new InvalidOperationException("Enterprise service unavailable.");
+        var bi = await svc.GetCostCenterBudgetBiAsync(from, to);
+        using var wb = new XLWorkbook();
+        var ws = wb.Worksheets.Add("Budget_vs_Actual_CostCenter");
+        var headers = new[] { "Mã Kênh/BP", "Tên Trung tâm Chi phí", "Doanh thu", "Giá vốn", "Thực chi (641+642)", "Ngân sách tháng", "% Dùng NS", "Lãi/Lỗ ròng", "Biên LN (%)" };
+        for (int i = 0; i < headers.Length; i++) ws.Cell(1, i + 1).Value = headers[i];
+        StyleSheetHeader(ws, headers.Length);
+        SetColumnWidths(ws, 14, 32, 18, 18, 18, 18, 12, 18, 12);
+        int r = 2;
+        foreach (var c in bi.Channels)
+        {
+            ws.Cell(r, 1).Value = c.Code; ws.Cell(r, 2).Value = c.Name;
+            ws.Cell(r, 3).Value = c.Revenue; ws.Cell(r, 4).Value = c.Cogs;
+            ws.Cell(r, 5).Value = c.ActualSpend; ws.Cell(r, 6).Value = c.MonthlyBudget;
+            ws.Cell(r, 7).Value = c.BudgetUsedPct; ws.Cell(r, 8).Value = c.NetProfit; ws.Cell(r, 9).Value = c.NetMarginPct;
+            foreach (var col in new[] { 3, 4, 5, 6, 8 }) ws.Cell(r, col).Style.NumberFormat.Format = "#,##0";
+            r++;
+        }
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        return ms.ToArray();
+    }
+
+    public async Task<byte[]> BuildChannelPnlPdfAsync(DateTime? from = null, DateTime? to = null)
+    {
+        var svc = ent ?? throw new InvalidOperationException("Enterprise service unavailable.");
+        var bi = await svc.GetCostCenterBudgetBiAsync(from, to);
+        return BuildSimpleTablePdf(
+            "BÁO CÁO LÃI LỖ ĐA CHIỀU & NGÂN SÁCH THEO TRUNG TÂM CHI PHÍ",
+            $"Tổng DT: {bi.TotalRevenue:#,##0}đ · Thực chi: {bi.TotalActualSpend:#,##0}đ / Ngân sách: {bi.TotalBudget:#,##0}đ",
+            ["Mã CC", "Kênh / Bộ phận", "Doanh thu", "Thực chi", "Ngân sách", "% NS", "LN Ròng", "Biên %"],
+            bi.Channels.Select(c => new[]
+            {
+                c.Code, c.Name, $"{c.Revenue:#,##0}", $"{c.ActualSpend:#,##0}",
+                $"{c.MonthlyBudget:#,##0}", $"{c.BudgetUsedPct}%", $"{c.NetProfit:#,##0}", $"{c.NetMarginPct}%"
+            }).ToList());
+    }
+
+    public async Task<byte[]> BuildFxRevalWorkbookAsync(string? periodCode = null)
+    {
+        var svc = ent ?? throw new InvalidOperationException("Enterprise service unavailable.");
+        var fx = await svc.GetFxRevaluationPreviewAsync(periodCode);
+        using var wb = new XLWorkbook();
+        var ws = wb.Worksheets.Add("DanhGiaTyGia_TK413");
+        var headers = new[] { "TK", "Khoản mục / Đối tác", "NT", "Số dư NT", "Tỷ giá ghi sổ", "Tỷ giá cuối kỳ", "Giá trị sổ (VND)", "Đánh giá lại (VND)", "Lãi/Lỗ 413" };
+        for (int i = 0; i < headers.Length; i++) ws.Cell(1, i + 1).Value = headers[i];
+        StyleSheetHeader(ws, headers.Length);
+        SetColumnWidths(ws, 10, 36, 8, 14, 15, 15, 20, 20, 18);
+        int r = 2;
+        foreach (var item in fx.Items)
+        {
+            ws.Cell(r, 1).Value = item.AccountCode; ws.Cell(r, 2).Value = $"{item.AccountName} ({item.PartnerName})";
+            ws.Cell(r, 3).Value = item.CurrencyCode; ws.Cell(r, 4).Value = item.ForeignAmount;
+            ws.Cell(r, 5).Value = item.BookRate; ws.Cell(r, 6).Value = item.ClosingRate;
+            ws.Cell(r, 7).Value = item.BookVnd; ws.Cell(r, 8).Value = item.RevaluedVnd; ws.Cell(r, 9).Value = item.GainOrLossVnd;
+            foreach (var col in new[] { 4, 5, 6, 7, 8, 9 }) ws.Cell(r, col).Style.NumberFormat.Format = "#,##0";
+            r++;
+        }
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        return ms.ToArray();
+    }
+
+    public async Task<byte[]> BuildFxRevalPdfAsync(string? periodCode = null)
+    {
+        var svc = ent ?? throw new InvalidOperationException("Enterprise service unavailable.");
+        var fx = await svc.GetFxRevaluationPreviewAsync(periodCode);
+        return BuildSimpleTablePdf(
+            $"BẢNG ĐÁNH GIÁ LẠI NGOẠI TỆ CUỐI KỲ {fx.PeriodCode} (TK 413 → 515/635)",
+            $"Tổng Lãi: {fx.TotalGain:#,##0}đ · Tổng Lỗ: {fx.TotalLoss:#,##0}đ · Chênh lệch ròng: {fx.NetGainOrLoss:#,##0}đ",
+            ["TK", "Đối tác / Khoản mục", "NT", "Số dư NT", "TG Sổ", "TG Cuối kỳ", "Sổ (VND)", "ĐG Lại (VND)", "Lãi/Lỗ 413"],
+            fx.Items.Select(i => new[]
+            {
+                i.AccountCode, i.PartnerName, i.CurrencyCode, $"{i.ForeignAmount:#,##0}",
+                $"{i.BookRate:#,##0}", $"{i.ClosingRate:#,##0}", $"{i.BookVnd:#,##0}", $"{i.RevaluedVnd:#,##0}", $"{i.GainOrLossVnd:#,##0}"
+            }).ToList());
+    }
+
+    public async Task<byte[]> BuildTax01GtgtWorkbookAsync(DateTime? from = null, DateTime? to = null)
+    {
+        var svc = ent ?? throw new InvalidOperationException("Enterprise service unavailable.");
+        var decls = await svc.GetTaxDeclarationsAsync();
+        var wsData = await acc.GetVatWorksheetAsync(from, to);
+        using var wb = new XLWorkbook();
+        var ws = wb.Worksheets.Add("ToKhai_01GTGT");
+        var headers = new[] { "Mã tờ khai", "Mẫu", "Kỳ", "Đầu vào [24]", "Đủ ĐK [25]", "Đầu ra [35]", "Phải nộp [40]", "Chuyển kỳ sau [43]", "HĐ TT78 CQT", "Trạng thái" };
+        for (int i = 0; i < headers.Length; i++) ws.Cell(1, i + 1).Value = headers[i];
+        StyleSheetHeader(ws, headers.Length);
+        SetColumnWidths(ws, 20, 12, 12, 18, 18, 18, 18, 18, 14, 14);
+        int r = 2;
+        foreach (var d in decls)
+        {
+            ws.Cell(r, 1).Value = d.DeclarationNo; ws.Cell(r, 2).Value = d.FormCode; ws.Cell(r, 3).Value = d.PeriodCode;
+            ws.Cell(r, 4).Value = d.InputVat24; ws.Cell(r, 5).Value = d.EligibleInputVat25;
+            ws.Cell(r, 6).Value = d.OutputVat35; ws.Cell(r, 7).Value = d.TaxPayable40; ws.Cell(r, 8).Value = d.CarryForwardNext43;
+            ws.Cell(r, 9).Value = d.Tt78AcceptedCount; ws.Cell(r, 10).Value = d.Status;
+            foreach (var c in new[] { 4, 5, 6, 7, 8 }) ws.Cell(r, c).Style.NumberFormat.Format = "#,##0";
+            r++;
+        }
+        var wsDetail = wb.Worksheets.Add("ChiTiet_HDon_VAT");
+        var dh = new[] { "Loại", "Số HĐ", "Đối tác", "MST", "Doanh số", "VAT", "Trạng thái CQT / Khấu trừ" };
+        for (int i = 0; i < dh.Length; i++) wsDetail.Cell(1, i + 1).Value = dh[i];
+        StyleSheetHeader(wsDetail, dh.Length);
+        SetColumnWidths(wsDetail, 12, 20, 34, 16, 18, 16, 24);
+        int rd = 2;
+        foreach (var l in wsData.OutputLines.Concat(wsData.InputLines))
+        {
+            wsDetail.Cell(rd, 1).Value = l.InvoiceKind; wsDetail.Cell(rd, 2).Value = l.InvoiceNo;
+            wsDetail.Cell(rd, 3).Value = l.PartnerName; wsDetail.Cell(rd, 4).Value = l.PartnerTaxCode ?? "";
+            wsDetail.Cell(rd, 5).Value = l.Subtotal; wsDetail.Cell(rd, 6).Value = l.VatAmount;
+            wsDetail.Cell(rd, 7).Value = l.InvoiceKind == "AR" ? (l.CqtCode ?? l.HiloSyncStatus) : (l.VatEligible ? "Đủ ĐK 1331" : "Loại TM >= 5tr");
+            wsDetail.Cell(rd, 5).Style.NumberFormat.Format = "#,##0";
+            wsDetail.Cell(rd, 6).Style.NumberFormat.Format = "#,##0";
+            rd++;
+        }
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        return ms.ToArray();
+    }
+
+    public async Task<byte[]> BuildTax01GtgtPdfAsync(DateTime? from = null, DateTime? to = null)
+    {
+        var svc = ent ?? throw new InvalidOperationException("Enterprise service unavailable.");
+        var decls = await svc.GetTaxDeclarationsAsync();
+        return BuildSimpleTablePdf(
+            "TỔNG HỢP TỜ KHAI THUẾ GTGT (MẪU 01/GTGT) & ĐỐI CHIẾU XML TT78",
+            $"Tổng số tờ khai đã lập: {decls.Count} · Tự động kiểm tra Luật GTGT 48/2024",
+            ["Số tờ khai", "Mẫu", "Kỳ", "Đầu vào [25]", "Đầu ra [35]", "Phải nộp [40]", "Khấu trừ [43]", "Trạng thái"],
+            decls.Select(d => new[]
+            {
+                d.DeclarationNo, d.FormCode, d.PeriodCode,
+                $"{d.EligibleInputVat25:#,##0}", $"{d.OutputVat35:#,##0}",
+                $"{d.TaxPayable40:#,##0}", $"{d.CarryForwardNext43:#,##0}", d.Status
+            }).ToList());
+    }
+
     private static byte[] BuildSimpleTablePdf(string title, string subtitle, string[] headers, List<string[]> rows)
     {
-        var doc = Document.Create(container =>
-        {
-            container.Page(page =>
-            {
-                page.Size(headers.Length > 6 ? PageSizes.A4.Landscape() : PageSizes.A4);
-                page.Margin(1.2f, Unit.Centimetre);
-                page.DefaultTextStyle(x => x.FontFamily(PdfFont).FontSize(8.5f).FontColor("#0F172A"));
+        using var pdf = new LowMemPdfWriter(
+            "MINIACCOUNTING — KẾ TOÁN DOANH NGHIỆP (TT133 / TT200 / TT88)",
+            title,
+            subtitle,
+            $"Xuất lúc: {DateTime.Now:dd/MM/yyyy HH:mm}",
+            "MiniAccounting Enterprise · PdfSharpCore 1.3.65",
+            landscape: headers.Length > 6);
 
-                page.Header().Column(col =>
-                {
-                    col.Item().Text("MINIACCOUNTING — KẾ TOÁN DOANH NGHIỆP").Bold().FontSize(9.5f).FontColor("#0F766E");
-                    col.Item().Text(title).Bold().FontSize(13);
-                    col.Item().PaddingBottom(6).BorderBottom(1.2f).BorderColor("#0F766E").Text(subtitle).FontSize(8.5f).FontColor("#475569");
-                });
-
-                page.Content().PaddingVertical(10).Table(table =>
-                {
-                    table.ColumnsDefinition(cols =>
-                    {
-                        foreach (var _ in headers) cols.RelativeColumn(1);
-                    });
-                    table.Header(h =>
-                    {
-                        foreach (var hd in headers)
-                            h.Cell().Background("#0F766E").Padding(5).Text(hd).Bold().FontSize(8).FontColor("#FFFFFF");
-                    });
-                    foreach (var r in rows)
-                    {
-                        foreach (var val in r)
-                            table.Cell().BorderBottom(0.5f).BorderColor("#E2E8F0").Padding(4).Text(val).FontSize(8);
-                    }
-                });
-
-                page.Footer().AlignRight().Text(x =>
-                {
-                    x.DefaultTextStyle(s => s.FontSize(8).FontColor("#64748B"));
-                    x.Span("Trang "); x.CurrentPageNumber(); x.Span(" / "); x.TotalPages();
-                });
-            });
-        });
-        return doc.GeneratePdf();
+        var weights = Enumerable.Repeat(1.0, headers.Length).ToArray();
+        var mappedRows = rows.Select(r => (IReadOnlyList<string>)r).ToList();
+        pdf.AddTable(headers, weights, mappedRows);
+        return pdf.Finish();
     }
 }

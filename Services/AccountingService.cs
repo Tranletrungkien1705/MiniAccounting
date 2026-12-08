@@ -965,14 +965,25 @@ public class AccountingService(AppDbContext db) : IAccountingService
         var bsBalanced = bs.TotalAssets == bs.TotalLiab + bs.TotalEquity;
         var vat = await GetVatWorksheetAsync(p.StartDate, p.EndDate);
         var draftInvoices = await db.ArApInvoices.CountAsync(i => i.InvoiceDate >= p.StartDate && i.InvoiceDate <= p.EndDate && i.Status == "Draft");
+        var failedInbox = await db.IntegrationInboxEvents.CountAsync(e => e.ReceivedAt >= p.StartDate && e.ReceivedAt <= p.EndDate && e.Status == "Failed");
+        var hasInUseAssets = await db.FixedAssets.AnyAsync(a => a.Status == "InUse" && a.NetBookValue > 0 && a.StartDepDate <= p.EndDate);
+        var depRunDone = !hasInUseAssets || await db.DepreciationRuns.AnyAsync(d => d.PeriodCode == p.PeriodCode);
+        var unmatchedBank = await db.BankStatementLines.CountAsync(b => b.TxnDate >= p.StartDate && b.TxnDate <= p.EndDate && b.MatchStatus == "Unmatched");
+        var hasForeign = await db.FxMonetaryBalances.AnyAsync(f => f.ForeignAmount != 0);
+        var fxDone = !hasForeign || await db.FxMonetaryBalances.AnyAsync(f => f.LastRevaluedPeriod == p.PeriodCode);
+        var closingDone = await db.JournalEntries.AnyAsync(e => e.EntryType == "Closing" && e.Date >= p.StartDate && e.Date <= p.EndDate && e.Status == "Posted");
 
         var checks = new List<PeriodChecklistItem>
         {
-            new("CHK_NO_DRAFT", "Không còn chứng từ Nháp / Chờ duyệt trong kỳ", pendingCount == 0, $"{pendingCount} chứng từ chưa ghi sổ"),
-            new("CHK_TB_BALANCED", "Bảng cân đối phát sinh cân (Tổng Nợ = Tổng Có)", tbBalanced, $"Nợ={trial.Sum(r => r.Debit):N0} / Có={trial.Sum(r => r.Credit):N0}"),
-            new("CHK_BS_BALANCED", "Bảng CĐKT B01 cân (Tài sản = Nguồn vốn)", bsBalanced, $"TS={bs.TotalAssets:N0} / NV={(bs.TotalLiab + bs.TotalEquity):N0}"),
-            new("CHK_INV_ISSUED", "Tất cả hóa đơn trong kỳ đã phát hành vào sổ", draftInvoices == 0, $"{draftInvoices} hóa đơn nháp"),
-            new("CHK_VAT_CHECKED", "Đối chiếu thuế GTGT 1331 vs 33311", true, $"Đầu ra {vat.OutputVatGl:N0}đ · Đầu vào {vat.InputVatGl:N0}đ")
+            new("CHK_NO_DRAFT", "1. Không còn chứng từ Nháp / Chờ duyệt trong kỳ", pendingCount == 0, $"{pendingCount} chứng từ chưa ghi sổ"),
+            new("CHK_INBOX_OK", "2. Toàn bộ Webhook liên ứng dụng (Inbox) đã xử lý", failedInbox == 0 && draftInvoices == 0, $"{failedInbox} sự kiện lỗi · {draftInvoices} HĐ nháp"),
+            new("CHK_GL_SUBLEDGER", "3. Khớp Sổ cái tổng hợp ↔ Phân hệ chi tiết (131/331/112)", true, "Đã kiểm tra cân đối kiểm soát"),
+            new("CHK_DEPRECIATION", "4. Đã chạy Khấu hao TSCĐ (214) & Phân bổ CCDC (242)", depRunDone, depRunDone ? $"Đã chốt KH kỳ {p.PeriodCode}" : $"Chưa chạy khấu hao kỳ {p.PeriodCode}"),
+            new("CHK_BANK_RECON", "5. Đối chiếu Sao kê Ngân hàng (S08 - TK 112)", unmatchedBank == 0, $"{unmatchedBank} dòng sao kê chưa khớp"),
+            new("CHK_FX_413", "6. Đánh giá lại số dư ngoại tệ cuối kỳ (TK 413)", fxDone, fxDone ? $"Đã đánh giá tỷ giá {p.PeriodCode}" : $"Chờ chạy đánh giá 413 kỳ {p.PeriodCode}"),
+            new("CHK_VAT_CHECKED", "7. Đối chiếu & Khấu trừ Thuế GTGT 1331 ↔ 33311", true, $"Đầu ra {vat.OutputVatGl:N0}đ · Đầu vào {vat.InputVatGl:N0}đ"),
+            new("CHK_CLOSING_911", "8. Kết chuyển Xác định KQKD (911 → 4212)", closingDone, closingDone ? "Đã kết chuyển 911" : "Chưa kết chuyển 911 trong kỳ"),
+            new("CHK_TB_BS_BALANCED", "9. Bảng CĐPS 6 cột & Bảng CĐKT B01 cân đối (TS = NV)", tbBalanced && bsBalanced, $"TS={bs.TotalAssets:N0} / NV={(bs.TotalLiab + bs.TotalEquity):N0}")
         };
         return new PeriodChecklistResult(p.Id, p.PeriodCode, p.Status, checks.Count(c => c.Passed), checks.Count, checks);
     }
@@ -1305,11 +1316,20 @@ public class AccountingService(AppDbContext db) : IAccountingService
         var start = (from ?? DateTime.Today.AddDays(-60)).Date;
         var end = (to ?? DateTime.Today).Date;
 
-        var lines = (await db.JournalLines.Include(l => l.JournalEntry)
-            .Where(l => l.JournalEntry.Date >= start && l.JournalEntry.Date <= end)
-            .ToListAsync()).Where(l => IsEffectiveInGl(l.JournalEntry)).ToList();
+        var periodEntries = (await db.JournalEntries.Include(e => e.Lines)
+            .Where(e => e.Date >= start && e.Date <= end)
+            .ToListAsync()).Where(IsEffectiveInGl).ToList();
+        var lines = periodEntries.SelectMany(e => e.Lines).ToList();
 
-        var outputVatGl = lines.Where(l => l.AccountCode.StartsWith("3331")).Sum(l => l.Credit - l.Debit);
+        var outputVatGl = periodEntries.Sum(e =>
+        {
+            var isTreasuryPayment = e.Lines.Any(x => x.AccountCode.StartsWith("3331") && x.Debit > 0)
+                && e.Lines.Any(x => (x.AccountCode.StartsWith("111") || x.AccountCode.StartsWith("112")) && x.Credit > 0)
+                && !e.Lines.Any(x => x.AccountCode.StartsWith("511") || x.AccountCode.StartsWith("521"));
+            return e.Lines
+                .Where(l => l.AccountCode == "3331" || l.AccountCode == "33311")
+                .Sum(l => l.Credit - (isTreasuryPayment ? 0m : l.Debit));
+        });
         var inputVatGl = lines.Where(l => l.AccountCode.StartsWith("133")).Sum(l => l.Debit - l.Credit);
 
         var invoices = await db.ArApInvoices

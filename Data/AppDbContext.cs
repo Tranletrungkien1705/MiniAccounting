@@ -20,10 +20,24 @@ public class AppDbContext : DbContext
     public DbSet<ArApInvoice> ArApInvoices => Set<ArApInvoice>();
     public DbSet<PaymentAllocation> PaymentAllocations => Set<PaymentAllocation>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<BankAccount> BankAccounts => Set<BankAccount>();
+    public DbSet<BankStatementLine> BankStatementLines => Set<BankStatementLine>();
+    public DbSet<FixedAsset> FixedAssets => Set<FixedAsset>();
+    public DbSet<DepreciationRun> DepreciationRuns => Set<DepreciationRun>();
+    public DbSet<DepreciationRunLine> DepreciationRunLines => Set<DepreciationRunLine>();
+    public DbSet<CurrencyRate> CurrencyRates => Set<CurrencyRate>();
+    public DbSet<FxMonetaryBalance> FxMonetaryBalances => Set<FxMonetaryBalance>();
+    public DbSet<TaxCodeConfig> TaxCodeConfigs => Set<TaxCodeConfig>();
+    public DbSet<TaxDeclaration> TaxDeclarations => Set<TaxDeclaration>();
+    public DbSet<OpeningBalance> OpeningBalances => Set<OpeningBalance>();
+    public DbSet<AccountingItem> AccountingItems => Set<AccountingItem>();
+    public DbSet<PostingTemplate> PostingTemplates => Set<PostingTemplate>();
+    public DbSet<IntegrationInboxEvent> IntegrationInboxEvents => Set<IntegrationInboxEvent>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
         if (Database.IsNpgsql()) b.HasDefaultSchema("miniaccounting");
+
         b.Entity<Org>(e =>
         {
             e.HasIndex(x => x.ApiKey).IsUnique();
@@ -56,6 +70,7 @@ public class AppDbContext : DbContext
             e.Property(x => x.AccountCode).HasMaxLength(20);
             e.Property(x => x.Debit).HasPrecision(18, 2);
             e.Property(x => x.Credit).HasPrecision(18, 2);
+            e.Property(x => x.ExchangeRate).HasPrecision(18, 4);
             e.HasOne(x => x.JournalEntry).WithMany(x => x.Lines).HasForeignKey(x => x.JournalEntryId);
             e.HasQueryFilter(x => x.OrgId == _orgId);
         });
@@ -102,8 +117,102 @@ public class AppDbContext : DbContext
             e.Property(x => x.Amount).HasPrecision(18, 2);
             e.HasQueryFilter(x => x.OrgId == _orgId);
         });
-        b.Entity<AuditLog>(e =>
+        b.Entity<AuditLog>(e => e.HasQueryFilter(x => x.OrgId == _orgId));
+        b.Entity<BankAccount>(e =>
         {
+            e.HasIndex(x => new { x.OrgId, x.Code }).IsUnique();
+            e.Property(x => x.OpeningBalance).HasPrecision(18, 2);
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<BankStatementLine>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.RefNo });
+            e.Property(x => x.Inflow).HasPrecision(18, 2);
+            e.Property(x => x.Outflow).HasPrecision(18, 2);
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<FixedAsset>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.AssetCode }).IsUnique();
+            e.Property(x => x.OriginalCost).HasPrecision(18, 2);
+            e.Property(x => x.ResidualValue).HasPrecision(18, 2);
+            e.Property(x => x.MonthlyDepreciation).HasPrecision(18, 2);
+            e.Property(x => x.AccumulatedDep).HasPrecision(18, 2);
+            e.Property(x => x.NetBookValue).HasPrecision(18, 2);
+            e.Property(x => x.DisposalProceeds).HasPrecision(18, 2);
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<DepreciationRun>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.PeriodCode }).IsUnique();
+            e.Property(x => x.TotalDepreciation).HasPrecision(18, 2);
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<DepreciationRunLine>(e =>
+        {
+            e.Property(x => x.DepAmount).HasPrecision(18, 2);
+            e.Property(x => x.ClosingNbv).HasPrecision(18, 2);
+            e.HasOne(x => x.DepreciationRun).WithMany(x => x.Lines).HasForeignKey(x => x.DepreciationRunId);
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<CurrencyRate>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.CurrencyCode }).IsUnique();
+            e.Property(x => x.BuyRate).HasPrecision(18, 4);
+            e.Property(x => x.SellRate).HasPrecision(18, 4);
+            e.Property(x => x.BookRate).HasPrecision(18, 4);
+            e.Property(x => x.ClosingRate).HasPrecision(18, 4);
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<FxMonetaryBalance>(e =>
+        {
+            e.Property(x => x.ForeignAmount).HasPrecision(18, 4);
+            e.Property(x => x.BookRate).HasPrecision(18, 4);
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<TaxCodeConfig>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.TaxCode }).IsUnique();
+            e.Property(x => x.RatePercent).HasPrecision(8, 2);
+            e.Property(x => x.FctCitPercent).HasPrecision(8, 2);
+            e.Property(x => x.RequireNonCashOverAmount).HasPrecision(18, 2);
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<TaxDeclaration>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.DeclarationNo }).IsUnique();
+            e.Property(x => x.CarryForwardPrev22).HasPrecision(18, 2);
+            e.Property(x => x.InputTaxable23).HasPrecision(18, 2);
+            e.Property(x => x.InputVat24).HasPrecision(18, 2);
+            e.Property(x => x.EligibleInputVat25).HasPrecision(18, 2);
+            e.Property(x => x.OutputTaxable34).HasPrecision(18, 2);
+            e.Property(x => x.OutputVat35).HasPrecision(18, 2);
+            e.Property(x => x.TaxPayable40).HasPrecision(18, 2);
+            e.Property(x => x.CarryForwardNext43).HasPrecision(18, 2);
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<OpeningBalance>(e =>
+        {
+            e.Property(x => x.DebitVnd).HasPrecision(18, 2);
+            e.Property(x => x.CreditVnd).HasPrecision(18, 2);
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<AccountingItem>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.Sku }).IsUnique();
+            e.Property(x => x.StandardCost).HasPrecision(18, 2);
+            e.Property(x => x.StockQty).HasPrecision(18, 2);
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<PostingTemplate>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.TemplateCode }).IsUnique();
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<IntegrationInboxEvent>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.EventId }).IsUnique();
+            e.Property(x => x.Amount).HasPrecision(18, 2);
             e.HasQueryFilter(x => x.OrgId == _orgId);
         });
     }

@@ -8,45 +8,52 @@ import { FinancialReportsPage, TrialBalancePage } from './pages/ReportsPages'
 import { ArApAgingPage } from './pages/ArApAgingPage'
 import { VatWorksheetPage } from './pages/VatWorksheetPage'
 import { AccountsPage, CostCentersPage, FiscalPeriodsPage, PartnersPage } from './pages/MasterDataPages'
+import { FixedAssetsPage, FxRevaluationPage, TreasuryBankPage } from './pages/AssetsTreasuryPages'
+import { CashFlowPage, ControlTowerPage, CostCenterBudgetPage } from './pages/BiCashFlowControlPages'
 
 const MODULES = [
   {
     key: 'overview', label: 'Tổng quan', to: '/', icon: Icon.Home,
     items: [
       { label: 'Bảng điều khiển', to: '/' },
-      { label: 'Sổ Nhật ký chung', to: '/journal' }
+      { label: 'Control Tower & Inbox', to: '/control-tower' }
     ]
   },
   {
-    key: 'journal', label: 'Kế toán kép', to: '/journal', icon: Icon.Journal,
+    key: 'journal', label: 'Kế toán & BCTC', to: '/journal', icon: Icon.Journal,
     items: [
       { label: 'Sổ Nhật ký & Phê duyệt', to: '/journal' },
+      { label: 'Cân đối phát sinh 6 cột', to: '/trial' },
+      { label: 'B02-DN & B01-DN', to: '/reports' },
+      { label: 'Lưu chuyển Tiền tệ B03-DN', to: '/reports/cash-flow' },
       { label: 'Ghi bút toán mới', action: 'newEntry' },
       { label: 'Ghi doanh thu bán hàng', action: 'newSale' }
     ]
   },
   {
-    key: 'arap', label: 'Công nợ & VAT', to: '/ar-ap', icon: Icon.List,
+    key: 'treasury', label: 'Quỹ & TSCĐ', to: '/treasury/cash-bank', icon: Icon.Ledger,
+    items: [
+      { label: 'Sổ Quỹ S07 & TGNH S08', to: '/treasury/cash-bank' },
+      { label: 'TSCĐ 211 & Khấu hao TT45', to: '/assets/fixed-assets' },
+      { label: 'Ngoại tệ & Đánh giá TK 413', to: '/fx/revaluation' }
+    ]
+  },
+  {
+    key: 'arap', label: 'Công nợ & Thuế', to: '/ar-ap', icon: Icon.List,
     items: [
       { label: 'Công nợ AR/AP & Tuổi nợ', to: '/ar-ap' },
-      { label: 'Bảng kê Thuế GTGT (1331/3331)', to: '/vat' },
+      { label: 'VAT (1331/3331) & 01/GTGT', to: '/vat' },
       { label: 'Hóa đơn XML TT78 / Hilo', action: 'openXml' }
     ]
   },
   {
-    key: 'reports', label: 'Báo cáo TC', to: '/trial', icon: Icon.Chart,
+    key: 'masters', label: 'Danh mục & BI', to: '/bi/cost-centers', icon: Icon.Chart,
     items: [
-      { label: 'Cân đối phát sinh 6 cột', to: '/trial' },
-      { label: 'B02-DN & B01-DN', to: '/reports' }
-    ]
-  },
-  {
-    key: 'masters', label: 'Danh mục Master', to: '/masters/accounts', icon: Icon.Ledger,
-    items: [
+      { label: 'Budget vs Actuals & Kênh', to: '/bi/cost-centers' },
       { label: 'Hệ thống Tài khoản (CoA)', to: '/masters/accounts' },
       { label: 'Đối tác Công nợ (131/331)', to: '/masters/partners' },
       { label: 'Trung tâm Chi phí & Kênh', to: '/masters/cost-centers' },
-      { label: 'Kỳ kế toán & Khóa sổ', to: '/masters/periods' }
+      { label: 'Kỳ kế toán & Khóa sổ (9B)', to: '/masters/periods' }
     ]
   }
 ]
@@ -61,11 +68,17 @@ function CommandPalette({ open, onClose, onPickAccount, onNav, onAction }) {
   const ql = q.trim().toLowerCase()
   const navItems = [
     { label: 'Tổng quan tài chính', to: '/' },
+    { label: 'Control Tower & Master Mở rộng', to: '/control-tower' },
     { label: 'Sổ Nhật ký & Phê duyệt Draft → Posted', to: '/journal' },
+    { label: 'Sổ Quỹ S07, TGNH S08 & Bank Feed', to: '/treasury/cash-bank' },
+    { label: 'TSCĐ 211 / CCDC 242 & Khấu hao TT45', to: '/assets/fixed-assets' },
+    { label: 'Đa tiền tệ & Đánh giá lại TK 413', to: '/fx/revaluation' },
     { label: 'Công nợ AR/AP & Tuổi nợ 5 nhóm', to: '/ar-ap' },
-    { label: 'Bảng kê Thuế GTGT (1331 vs 3331)', to: '/vat' },
+    { label: 'Bảng kê VAT & Tờ khai 01/GTGT', to: '/vat' },
     { label: 'Cân đối số phát sinh 6 cột', to: '/trial' },
     { label: 'Báo cáo tài chính B01 & B02', to: '/reports' },
+    { label: 'Báo cáo Lưu chuyển Tiền tệ B03-DN', to: '/reports/cash-flow' },
+    { label: 'Ngân sách vs Thực chi & Lãi lỗ Kênh', to: '/bi/cost-centers' },
     { label: 'Master: Hệ thống Tài khoản TT133/TT200', to: '/masters/accounts' },
     { label: 'Master: Đối tác Khách hàng & NCC', to: '/masters/partners' },
     { label: 'Master: Trung tâm Chi phí & Kênh', to: '/masters/cost-centers' },
@@ -76,7 +89,7 @@ function CommandPalette({ open, onClose, onPickAccount, onNav, onAction }) {
 
   return (
     <Modal title="Tìm kiếm nhanh nghiệp vụ & tài khoản (Ctrl+K)" onClose={onClose}>
-      <input autoFocus className="cmd-input" placeholder="Gõ tên màn hình hoặc mã tài khoản (111, 131, 641, 8211)..." value={q} onChange={e => setQ(e.target.value)} />
+      <input autoFocus className="cmd-input" placeholder="Gõ tên màn hình hoặc mã tài khoản (111, 131, 214, 413, 641, 8211)..." value={q} onChange={e => setQ(e.target.value)} />
       <div className="cmd-list">
         <div className="section-h" style={{ marginTop: 6 }}><span>Màn hình nghiệp vụ &amp; Thao tác</span></div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 14 }}>
@@ -110,24 +123,30 @@ function ShellLayout({
 
   const currentMod = useMemo(() => {
     const p = loc.pathname.toLowerCase()
-    if (p.startsWith('/masters') || p.startsWith('/accounts')) return MODULES[4]
-    if (p.startsWith('/trial') || p.startsWith('/reports')) return MODULES[3]
-    if (p.startsWith('/ar-ap') || p.startsWith('/vat')) return MODULES[2]
-    if (p.startsWith('/journal')) return MODULES[1]
+    if (p.startsWith('/masters') || p.startsWith('/accounts') || p.startsWith('/bi')) return MODULES[4]
+    if (p.startsWith('/ar-ap') || p.startsWith('/vat')) return MODULES[3]
+    if (p.startsWith('/treasury') || p.startsWith('/assets') || p.startsWith('/fx')) return MODULES[2]
+    if (p.startsWith('/journal') || p.startsWith('/trial') || p.startsWith('/reports')) return MODULES[1]
     return MODULES[0]
   }, [loc.pathname])
 
   const pageMeta = useMemo(() => {
     const p = loc.pathname.toLowerCase()
-    if (p.startsWith('/journal')) return { title: 'Sổ Nhật ký chung & Phê duyệt Chứng từ', crumbs: ['Tổng quan', 'Sổ Nhật ký'] }
-    if (p.startsWith('/ar-ap')) return { title: 'Công nợ Phải thu (131) / Phải trả (331) & Tuổi nợ', crumbs: ['Công nợ & VAT', 'AR/AP & Aging'] }
-    if (p.startsWith('/vat')) return { title: 'Bảng kê & Khấu trừ Thuế GTGT (1331 / 3331)', crumbs: ['Công nợ & VAT', 'Thuế GTGT'] }
-    if (p.startsWith('/trial')) return { title: 'Bảng Cân đối Số phát sinh 6 cột', crumbs: ['Báo cáo TC', 'Cân đối phát sinh'] }
-    if (p.startsWith('/reports')) return { title: 'Báo cáo Tài chính B02-DN & B01-DN', crumbs: ['Báo cáo TC', 'BCTC'] }
-    if (p.startsWith('/masters/partners')) return { title: 'Danh mục Đối tác Công nợ (131 / 331)', crumbs: ['Danh mục Master', 'Đối tác'] }
-    if (p.startsWith('/masters/cost-centers')) return { title: 'Danh mục Trung tâm Chi phí & Kênh', crumbs: ['Danh mục Master', 'Trung tâm Chi phí'] }
-    if (p.startsWith('/masters/periods')) return { title: 'Kỳ Kế toán, Khóa sổ & Audit Trail', crumbs: ['Danh mục Master', 'Kỳ kế toán'] }
-    if (p.startsWith('/masters/accounts') || p.startsWith('/accounts')) return { title: `Hệ thống Tài khoản ${org?.accountingRegime || 'TT133'}`, crumbs: ['Danh mục Master', 'Hệ thống TK'] }
+    if (p.startsWith('/control-tower')) return { title: 'Control Tower & Master Data Mở rộng', crumbs: ['Tổng quan', 'Control Tower'] }
+    if (p.startsWith('/treasury')) return { title: 'Sổ Quỹ S07, Sổ TGNH S08 & Bank Feed', crumbs: ['Quỹ & TSCĐ', 'Quỹ & Ngân hàng'] }
+    if (p.startsWith('/assets')) return { title: 'Tài sản Cố định (211) & Khấu hao TT45', crumbs: ['Quỹ & TSCĐ', 'TSCĐ & Khấu hao'] }
+    if (p.startsWith('/fx')) return { title: 'Đa tiền tệ & Đánh giá Tỷ giá TK 413', crumbs: ['Quỹ & TSCĐ', 'Ngoại tệ TK 413'] }
+    if (p.startsWith('/reports/cash-flow')) return { title: 'Lưu chuyển Tiền tệ B03-DN & Dự báo 13 Tuần', crumbs: ['Kế toán & BCTC', 'Lưu chuyển Tiền tệ B03'] }
+    if (p.startsWith('/bi/cost-centers')) return { title: 'Ngân sách vs Thực chi & Lãi lỗ Đa kênh', crumbs: ['Danh mục & BI', 'Budget vs Actuals'] }
+    if (p.startsWith('/journal')) return { title: 'Sổ Nhật ký chung & Phê duyệt Chứng từ', crumbs: ['Kế toán & BCTC', 'Sổ Nhật ký'] }
+    if (p.startsWith('/ar-ap')) return { title: 'Công nợ Phải thu (131) / Phải trả (331) & Tuổi nợ', crumbs: ['Công nợ & Thuế', 'AR/AP & Aging'] }
+    if (p.startsWith('/vat')) return { title: 'Bảng kê VAT & Tờ khai 01/GTGT (TT78)', crumbs: ['Công nợ & Thuế', 'Thuế GTGT'] }
+    if (p.startsWith('/trial')) return { title: 'Bảng Cân đối Số phát sinh 6 cột', crumbs: ['Kế toán & BCTC', 'Cân đối phát sinh'] }
+    if (p.startsWith('/reports')) return { title: 'Báo cáo Tài chính B02-DN & B01-DN', crumbs: ['Kế toán & BCTC', 'BCTC'] }
+    if (p.startsWith('/masters/partners')) return { title: 'Danh mục Đối tác Công nợ (131 / 331)', crumbs: ['Danh mục & BI', 'Đối tác'] }
+    if (p.startsWith('/masters/cost-centers')) return { title: 'Danh mục Trung tâm Chi phí & Kênh', crumbs: ['Danh mục & BI', 'Trung tâm Chi phí'] }
+    if (p.startsWith('/masters/periods')) return { title: 'Kỳ Kế toán, Checklist 9 Bước & Audit Trail', crumbs: ['Danh mục & BI', 'Kỳ kế toán'] }
+    if (p.startsWith('/masters/accounts') || p.startsWith('/accounts')) return { title: `Hệ thống Tài khoản ${org?.accountingRegime || 'TT133'}`, crumbs: ['Danh mục & BI', 'Hệ thống TK'] }
     return { title: 'Tổng quan Tài chính Doanh nghiệp', crumbs: ['Tổng quan', 'Bảng điều khiển'] }
   }, [loc.pathname, org])
 
@@ -213,7 +232,7 @@ function ShellLayout({
                     <NavLink
                       key={it.to}
                       to={it.to}
-                      end={it.to === '/'}
+                      end={it.to === '/' || it.to === '/reports'}
                       className={({ isActive }) => `vc-sublink ${isActive ? 'active' : ''}`}
                     >
                       <m.icon /> <span>{it.label}</span>
@@ -334,6 +353,7 @@ export default function App() {
               />
             }
           />
+          <Route path="/control-tower" element={<ControlTowerPage onDownload={onDownload} />} />
           <Route
             path="/journal"
             element={
@@ -358,10 +378,15 @@ export default function App() {
               />
             }
           />
+          <Route path="/treasury/cash-bank" element={<TreasuryBankPage onDownload={onDownload} />} />
+          <Route path="/assets/fixed-assets" element={<FixedAssetsPage onDownload={onDownload} />} />
+          <Route path="/fx/revaluation" element={<FxRevaluationPage onDownload={onDownload} />} />
           <Route path="/ar-ap" element={<ArApAgingPage onOpenXml={(id) => setXmlInvoiceId(id || 0)} onDownload={onDownload} />} />
           <Route path="/vat" element={<VatWorksheetPage onOpenXml={(id) => setXmlInvoiceId(id || 0)} onDownload={onDownload} />} />
           <Route path="/trial" element={<TrialBalancePage onSelectAccount={setLedgerCode} onDownload={onDownload} />} />
           <Route path="/reports" element={<FinancialReportsPage onSelectAccount={setLedgerCode} onDownload={onDownload} />} />
+          <Route path="/reports/cash-flow" element={<CashFlowPage onDownload={onDownload} />} />
+          <Route path="/bi/cost-centers" element={<CostCenterBudgetPage onDownload={onDownload} />} />
           <Route path="/accounts" element={<AccountsPage onSelectAccount={setLedgerCode} onDownload={onDownload} />} />
           <Route path="/masters/accounts" element={<AccountsPage onSelectAccount={setLedgerCode} onDownload={onDownload} />} />
           <Route path="/masters/partners" element={<PartnersPage onDownload={onDownload} />} />

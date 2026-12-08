@@ -13,8 +13,28 @@ namespace MiniAccounting.Controllers;
 [ApiController]
 [Route("api/v1")]
 [Produces("application/json")]
-public class ApiV1Controller(IAccountingService acc, IExportService export, ICache cache, ITenantContext tenant) : ControllerBase
+public class ApiV1Controller : ControllerBase
 {
+    private readonly IAccountingService acc;
+    private readonly IEnterpriseModulesService? ent;
+    private readonly IExportService export;
+    private readonly ICache cache;
+    private readonly ITenantContext tenant;
+
+    public ApiV1Controller(IAccountingService acc, IExportService export, ICache cache, ITenantContext tenant)
+        : this(acc, null, export, cache, tenant) { }
+
+    [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
+    public ApiV1Controller(IAccountingService acc, IEnterpriseModulesService? ent, IExportService export, ICache cache, ITenantContext tenant)
+    {
+        this.acc = acc;
+        this.ent = ent;
+        this.export = export;
+        this.cache = cache;
+        this.tenant = tenant;
+    }
+
+    private IEnterpriseModulesService Ent => ent ?? throw new InvalidOperationException("EnterpriseModulesService is not configured.");
     [HttpGet("org")]
     public async Task<IActionResult> OrgInfo()
     {
@@ -518,6 +538,329 @@ public class ApiV1Controller(IAccountingService acc, IExportService export, ICac
     public async Task<IActionResult> ExportVatPdf([FromQuery] DateTime? from, [FromQuery] DateTime? to)
         => File(await export.BuildVatPdfAsync(from, to), "application/pdf", "bang-ke-thue-gtgt.pdf");
 
+    // ==================== Wave 2 & 3: Treasury S07/S08, Bank Feed & Cash Flow B03-DN ====================
+
+    [HttpGet("bank-accounts")]
+    public async Task<IActionResult> ListBankAccounts([FromQuery] string? kind, [FromQuery] string? search, [FromQuery] int page = 1, [FromQuery] int pageSize = 15)
+        => Ok(await Ent.QueryBankAccountsAsync(kind, search, page, pageSize));
+
+    [HttpPost("bank-accounts")]
+    public async Task<IActionResult> CreateBankAccount([FromBody] BankAccount input)
+    {
+        try { return Ok(await Ent.SaveBankAccountAsync(input)); }
+        catch (Exception e) { return BadRequest(new { error = e.Message }); }
+    }
+
+    [HttpPut("bank-accounts/{id:int}")]
+    public async Task<IActionResult> UpdateBankAccount(int id, [FromBody] BankAccount input)
+    {
+        try { input.Id = id; return Ok(await Ent.SaveBankAccountAsync(input)); }
+        catch (Exception e) { return BadRequest(new { error = e.Message }); }
+    }
+
+    [HttpDelete("bank-accounts/{id:int}")]
+    public async Task<IActionResult> DeleteBankAccount(int id)
+    {
+        try { await Ent.DeleteBankAccountAsync(id); return Ok(new { ok = true }); }
+        catch (Exception e) { return BadRequest(new { error = e.Message }); }
+    }
+
+    [HttpGet("treasury/cash-bank-book")]
+    public async Task<IActionResult> CashBankBook([FromQuery] int? bankAccountId, [FromQuery] DateTime? from, [FromQuery] DateTime? to)
+        => Ok(await Ent.GetCashBankBookAsync(bankAccountId, from, to));
+
+    [HttpPost("treasury/bank-feed/import")]
+    public async Task<IActionResult> ImportBankFeed([FromBody] BankFeedImportReq r)
+    {
+        try { return Ok(await Ent.ImportBankFeedAsync(r.BankAccountId, r.Rows ?? new(), r.Actor ?? "cashier")); }
+        catch (Exception e) { return BadRequest(new { error = e.Message }); }
+    }
+
+    [HttpPost("treasury/bank-feed/{id:int}/match")]
+    public async Task<IActionResult> MatchBankFeed(int id, [FromBody] MatchBankFeedReq? r)
+    {
+        try
+        {
+            var res = await Ent.MatchBankFeedLineAsync(id, r?.InvoiceId, r?.Actor ?? "cashier");
+            await cache.RemoveByPrefixAsync($"acc:dash:{tenant.OrgId}");
+            return Ok(res);
+        }
+        catch (Exception e) { return BadRequest(new { error = e.Message }); }
+    }
+
+    [HttpGet("reports/cash-flow")]
+    public async Task<IActionResult> CashFlowReport([FromQuery] DateTime? from, [FromQuery] DateTime? to)
+        => Ok(await Ent.GetCashFlowStatementAsync(from, to));
+
+    [HttpGet("export/cash-bank.xlsx")]
+    public async Task<IActionResult> ExportCashBankXlsx([FromQuery] int? bankAccountId, [FromQuery] DateTime? from, [FromQuery] DateTime? to)
+        => File(await export.BuildCashBankWorkbookAsync(bankAccountId, from, to), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "so-quy-tien-gui-s07-s08.xlsx");
+
+    [HttpGet("export/cash-bank.pdf")]
+    public async Task<IActionResult> ExportCashBankPdf([FromQuery] int? bankAccountId, [FromQuery] DateTime? from, [FromQuery] DateTime? to)
+        => File(await export.BuildCashBankPdfAsync(bankAccountId, from, to), "application/pdf", "so-quy-tien-gui-s07-s08.pdf");
+
+    [HttpGet("export/cash-flow.xlsx")]
+    public async Task<IActionResult> ExportCashFlowXlsx([FromQuery] DateTime? from, [FromQuery] DateTime? to)
+        => File(await export.BuildCashFlowWorkbookAsync(from, to), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "luu-chuyen-tien-te-b03.xlsx");
+
+    [HttpGet("export/cash-flow.pdf")]
+    public async Task<IActionResult> ExportCashFlowPdf([FromQuery] DateTime? from, [FromQuery] DateTime? to)
+        => File(await export.BuildCashFlowPdfAsync(from, to), "application/pdf", "luu-chuyen-tien-te-b03.pdf");
+
+    // ==================== Wave 2 & 3: Fixed Assets TSCĐ TT45 ====================
+
+    [HttpGet("fixed-assets")]
+    public async Task<IActionResult> ListFixedAssets([FromQuery] string? group, [FromQuery] string? status, [FromQuery] string? search, [FromQuery] int page = 1, [FromQuery] int pageSize = 15)
+        => Ok(await Ent.QueryFixedAssetsAsync(group, status, search, page, pageSize));
+
+    [HttpPost("fixed-assets")]
+    public async Task<IActionResult> CreateFixedAsset([FromBody] FixedAsset input)
+    {
+        try { return Ok(await Ent.SaveFixedAssetAsync(input)); }
+        catch (Exception e) { return BadRequest(new { error = e.Message }); }
+    }
+
+    [HttpPut("fixed-assets/{id:int}")]
+    public async Task<IActionResult> UpdateFixedAsset(int id, [FromBody] FixedAsset input)
+    {
+        try { input.Id = id; return Ok(await Ent.SaveFixedAssetAsync(input)); }
+        catch (Exception e) { return BadRequest(new { error = e.Message }); }
+    }
+
+    [HttpDelete("fixed-assets/{id:int}")]
+    public async Task<IActionResult> DeleteFixedAsset(int id)
+    {
+        try { await Ent.DeleteFixedAssetAsync(id); return Ok(new { ok = true }); }
+        catch (Exception e) { return BadRequest(new { error = e.Message }); }
+    }
+
+    [HttpPost("fixed-assets/{id:int}/dispose")]
+    public async Task<IActionResult> DisposeFixedAsset(int id, [FromBody] DisposeAssetReq r)
+    {
+        try
+        {
+            var res = await Ent.DisposeFixedAssetAsync(id, r.Proceeds, r.DisposeDate, r.Actor ?? "chief_acc");
+            await cache.RemoveByPrefixAsync($"acc:dash:{tenant.OrgId}");
+            return Ok(res);
+        }
+        catch (Exception e) { return BadRequest(new { error = e.Message }); }
+    }
+
+    [HttpGet("depreciation-runs")]
+    public async Task<IActionResult> ListDepreciationRuns() => Ok(await Ent.GetDepreciationRunsAsync());
+
+    [HttpPost("depreciation-runs/execute")]
+    public async Task<IActionResult> RunDepreciation([FromBody] PeriodRunReq r)
+    {
+        try
+        {
+            var run = await Ent.ExecuteMonthlyDepreciationAsync(r.PeriodCode ?? DateTime.Today.ToString("yyyy-MM"), r.Actor ?? "chief_acc");
+            await cache.RemoveByPrefixAsync($"acc:dash:{tenant.OrgId}");
+            return Ok(run);
+        }
+        catch (Exception e) { return BadRequest(new { error = e.Message }); }
+    }
+
+    [HttpGet("export/fixed-assets.xlsx")]
+    public async Task<IActionResult> ExportFixedAssetsXlsx()
+        => File(await export.BuildFixedAssetsWorkbookAsync(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "tscd-khau-hao-tt45.xlsx");
+
+    [HttpGet("export/fixed-assets.pdf")]
+    public async Task<IActionResult> ExportFixedAssetsPdf()
+        => File(await export.BuildFixedAssetsPdfAsync(), "application/pdf", "tscd-khau-hao-tt45.pdf");
+
+    // ==================== Wave 2 & 3: Multi-Currency FX 413 & Cost Center Budget BI ====================
+
+    [HttpGet("currencies")]
+    public async Task<IActionResult> ListCurrencies([FromQuery] string? search, [FromQuery] int page = 1, [FromQuery] int pageSize = 15)
+        => Ok(await Ent.QueryCurrencyRatesAsync(search, page, pageSize));
+
+    [HttpPost("currencies")]
+    public async Task<IActionResult> CreateCurrency([FromBody] CurrencyRate input)
+    {
+        try { return Ok(await Ent.SaveCurrencyRateAsync(input)); }
+        catch (Exception e) { return BadRequest(new { error = e.Message }); }
+    }
+
+    [HttpPut("currencies/{id:int}")]
+    public async Task<IActionResult> UpdateCurrency(int id, [FromBody] CurrencyRate input)
+    {
+        try { input.Id = id; return Ok(await Ent.SaveCurrencyRateAsync(input)); }
+        catch (Exception e) { return BadRequest(new { error = e.Message }); }
+    }
+
+    [HttpDelete("currencies/{id:int}")]
+    public async Task<IActionResult> DeleteCurrency(int id)
+    {
+        try { await Ent.DeleteCurrencyRateAsync(id); return Ok(new { ok = true }); }
+        catch (Exception e) { return BadRequest(new { error = e.Message }); }
+    }
+
+    [HttpGet("fx/revaluation")]
+    public async Task<IActionResult> FxRevaluationPreview([FromQuery] string? periodCode)
+        => Ok(await Ent.GetFxRevaluationPreviewAsync(periodCode));
+
+    [HttpPost("fx/revaluate")]
+    public async Task<IActionResult> ExecuteFxRevaluation([FromBody] PeriodRunReq r)
+    {
+        try
+        {
+            var entry = await Ent.ExecuteFxRevaluationAsync(r.PeriodCode ?? DateTime.Today.ToString("yyyy-MM"), r.Actor ?? "chief_acc");
+            await cache.RemoveByPrefixAsync($"acc:dash:{tenant.OrgId}");
+            return Ok(new { entry.Id, entry.EntryNo, amount = entry.TotalDebit });
+        }
+        catch (Exception e) { return BadRequest(new { error = e.Message }); }
+    }
+
+    [HttpGet("export/fx.xlsx")]
+    public async Task<IActionResult> ExportFxXlsx([FromQuery] string? periodCode)
+        => File(await export.BuildFxRevalWorkbookAsync(periodCode), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "danh-gia-ty-gia-tk413.xlsx");
+
+    [HttpGet("export/fx.pdf")]
+    public async Task<IActionResult> ExportFxPdf([FromQuery] string? periodCode)
+        => File(await export.BuildFxRevalPdfAsync(periodCode), "application/pdf", "danh-gia-ty-gia-tk413.pdf");
+
+    [HttpGet("bi/cost-center-budget")]
+    public async Task<IActionResult> CostCenterBudgetBi([FromQuery] DateTime? from, [FromQuery] DateTime? to)
+        => Ok(await Ent.GetCostCenterBudgetBiAsync(from, to));
+
+    [HttpGet("export/channel-pnl.xlsx")]
+    public async Task<IActionResult> ExportChannelPnlXlsx([FromQuery] DateTime? from, [FromQuery] DateTime? to)
+        => File(await export.BuildChannelPnlWorkbookAsync(from, to), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "lai-lo-ngan-sach-cost-center.xlsx");
+
+    [HttpGet("export/channel-pnl.pdf")]
+    public async Task<IActionResult> ExportChannelPnlPdf([FromQuery] DateTime? from, [FromQuery] DateTime? to)
+        => File(await export.BuildChannelPnlPdfAsync(from, to), "application/pdf", "lai-lo-ngan-sach-cost-center.pdf");
+
+    // ==================== Wave 2 & 3: Tax 01/GTGT, Masters & Control Tower ====================
+
+    [HttpGet("tax-codes")]
+    public async Task<IActionResult> ListTaxCodes([FromQuery] string? search, [FromQuery] int page = 1, [FromQuery] int pageSize = 15)
+        => Ok(await Ent.QueryTaxCodesAsync(search, page, pageSize));
+
+    [HttpPost("tax-codes")]
+    public async Task<IActionResult> CreateTaxCode([FromBody] TaxCodeConfig input)
+    {
+        try { return Ok(await Ent.SaveTaxCodeAsync(input)); }
+        catch (Exception e) { return BadRequest(new { error = e.Message }); }
+    }
+
+    [HttpPut("tax-codes/{id:int}")]
+    public async Task<IActionResult> UpdateTaxCode(int id, [FromBody] TaxCodeConfig input)
+    {
+        try { input.Id = id; return Ok(await Ent.SaveTaxCodeAsync(input)); }
+        catch (Exception e) { return BadRequest(new { error = e.Message }); }
+    }
+
+    [HttpDelete("tax-codes/{id:int}")]
+    public async Task<IActionResult> DeleteTaxCode(int id)
+    {
+        try { await Ent.DeleteTaxCodeAsync(id); return Ok(new { ok = true }); }
+        catch (Exception e) { return BadRequest(new { error = e.Message }); }
+    }
+
+    [HttpGet("tax/declarations")]
+    public async Task<IActionResult> ListTaxDeclarations() => Ok(await Ent.GetTaxDeclarationsAsync());
+
+    [HttpPost("tax/declarations/generate")]
+    public async Task<IActionResult> GenerateTaxDeclaration([FromBody] TaxDeclReq r)
+    {
+        try { return Ok(await Ent.GenerateTaxDeclarationAsync(r.FormCode ?? "01/GTGT", r.PeriodCode ?? DateTime.Today.ToString("yyyy-MM"), r.CarryForwardPrev22, r.Actor ?? "tax_acc")); }
+        catch (Exception e) { return BadRequest(new { error = e.Message }); }
+    }
+
+    [HttpPost("tax/declarations/{id:int}/submit")]
+    public async Task<IActionResult> SubmitTaxDeclaration(int id, [FromBody] ActorReq? r)
+    {
+        try { return Ok(await Ent.SubmitTaxDeclarationAsync(id, r?.Actor ?? "tax_acc")); }
+        catch (Exception e) { return BadRequest(new { error = e.Message }); }
+    }
+
+    [HttpGet("export/tax-01gtgt.xlsx")]
+    public async Task<IActionResult> ExportTax01GtgtXlsx([FromQuery] DateTime? from, [FromQuery] DateTime? to)
+        => File(await export.BuildTax01GtgtWorkbookAsync(from, to), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "to-khai-01-gtgt-tt78.xlsx");
+
+    [HttpGet("export/tax-01gtgt.pdf")]
+    public async Task<IActionResult> ExportTax01GtgtPdf([FromQuery] DateTime? from, [FromQuery] DateTime? to)
+        => File(await export.BuildTax01GtgtPdfAsync(from, to), "application/pdf", "to-khai-01-gtgt-tt78.pdf");
+
+    [HttpGet("opening-balances")]
+    public async Task<IActionResult> ListOpeningBalances([FromQuery] int? year, [FromQuery] string? search, [FromQuery] int page = 1, [FromQuery] int pageSize = 15)
+        => Ok(await Ent.QueryOpeningBalancesAsync(year, search, page, pageSize));
+
+    [HttpPost("opening-balances")]
+    public async Task<IActionResult> SaveOpeningBalance([FromBody] OpeningBalance input)
+    {
+        try { return Ok(await Ent.SaveOpeningBalanceAsync(input)); }
+        catch (Exception e) { return BadRequest(new { error = e.Message }); }
+    }
+
+    [HttpDelete("opening-balances/{id:int}")]
+    public async Task<IActionResult> DeleteOpeningBalance(int id)
+    {
+        try { await Ent.DeleteOpeningBalanceAsync(id); return Ok(new { ok = true }); }
+        catch (Exception e) { return BadRequest(new { error = e.Message }); }
+    }
+
+    [HttpGet("items")]
+    public async Task<IActionResult> ListItems([FromQuery] string? search, [FromQuery] int page = 1, [FromQuery] int pageSize = 15)
+        => Ok(await Ent.QueryItemsAsync(search, page, pageSize));
+
+    [HttpPost("items")]
+    public async Task<IActionResult> CreateItem([FromBody] AccountingItem input)
+    {
+        try { return Ok(await Ent.SaveItemAsync(input)); }
+        catch (Exception e) { return BadRequest(new { error = e.Message }); }
+    }
+
+    [HttpPut("items/{id:int}")]
+    public async Task<IActionResult> UpdateItem(int id, [FromBody] AccountingItem input)
+    {
+        try { input.Id = id; return Ok(await Ent.SaveItemAsync(input)); }
+        catch (Exception e) { return BadRequest(new { error = e.Message }); }
+    }
+
+    [HttpDelete("items/{id:int}")]
+    public async Task<IActionResult> DeleteItem(int id)
+    {
+        try { await Ent.DeleteItemAsync(id); return Ok(new { ok = true }); }
+        catch (Exception e) { return BadRequest(new { error = e.Message }); }
+    }
+
+    [HttpGet("posting-templates")]
+    public async Task<IActionResult> ListPostingTemplates([FromQuery] string? search, [FromQuery] int page = 1, [FromQuery] int pageSize = 15)
+        => Ok(await Ent.QueryPostingTemplatesAsync(search, page, pageSize));
+
+    [HttpPost("posting-templates")]
+    public async Task<IActionResult> SavePostingTemplate([FromBody] PostingTemplate input)
+    {
+        try { return Ok(await Ent.SavePostingTemplateAsync(input)); }
+        catch (Exception e) { return BadRequest(new { error = e.Message }); }
+    }
+
+    [HttpDelete("posting-templates/{id:int}")]
+    public async Task<IActionResult> DeletePostingTemplate(int id)
+    {
+        try { await Ent.DeletePostingTemplateAsync(id); return Ok(new { ok = true }); }
+        catch (Exception e) { return BadRequest(new { error = e.Message }); }
+    }
+
+    [HttpGet("control-tower")]
+    public async Task<IActionResult> ControlTower() => Ok(await Ent.GetControlTowerAsync());
+
+    [HttpPost("integrations/events")]
+    public async Task<IActionResult> ReceiveIntegrationEvent([FromBody] IntegrationInboxEvent input)
+    {
+        try
+        {
+            var res = await Ent.IngestIntegrationEventAsync(input);
+            await cache.RemoveByPrefixAsync($"acc:dash:{tenant.OrgId}");
+            return Ok(res);
+        }
+        catch (Exception e) { return BadRequest(new { error = e.Message }); }
+    }
+
     private static JournalEntry MapEntryReq(EntryReq r) => new()
     {
         Date = r.Date == default ? DateTime.Today : r.Date,
@@ -562,3 +905,8 @@ public class ActorReq { public string? Actor { get; set; } }
 public class ReasonReq { public string? Actor { get; set; } public string? Reason { get; set; } }
 public class MatchPaymentReq { public decimal Amount { get; set; } public string? PaymentMethod { get; set; } public string? BankRef { get; set; } public DateTime? PaymentDate { get; set; } public string? Actor { get; set; } public string? Notes { get; set; } }
 public class VatDeductReq { public DateTime? From { get; set; } public DateTime? To { get; set; } public string? Actor { get; set; } }
+public class BankFeedImportReq { public int BankAccountId { get; set; } public string? Actor { get; set; } public List<BankFeedRowInput>? Rows { get; set; } }
+public class MatchBankFeedReq { public int? InvoiceId { get; set; } public string? Actor { get; set; } }
+public class DisposeAssetReq { public decimal Proceeds { get; set; } public DateTime? DisposeDate { get; set; } public string? Actor { get; set; } }
+public class PeriodRunReq { public string? PeriodCode { get; set; } public string? Actor { get; set; } }
+public class TaxDeclReq { public string? FormCode { get; set; } public string? PeriodCode { get; set; } public decimal CarryForwardPrev22 { get; set; } public string? Actor { get; set; } }

@@ -45,7 +45,7 @@ public class JournalEntry : IOrgOwned
     public DateTime CreatedAt { get; set; } = DateTime.Now;
 
     public int? FiscalPeriodId { get; set; }
-    public string EntryType { get; set; } = "Standard"; // Standard | Sale | Closing | Reversal | Adjustment | VatDeduction | Payment
+    public string EntryType { get; set; } = "Standard"; // Standard | Sale | Closing | Reversal | Adjustment | VatDeduction | Payment | Depreciation | FxRevaluation | Disposal
     public string Status { get; set; } = "Posted";      // Draft | PendingApproval | Posted | Reversed
     public int? ReversalOfEntryId { get; set; }
     public int? ReversedByEntryId { get; set; }
@@ -61,7 +61,7 @@ public class JournalEntry : IOrgOwned
     public bool IsBalanced => TotalDebit == TotalCredit && TotalDebit > 0;
 }
 
-/// <summary>1 dòng định khoản Nợ/Có trên 1 tài khoản kèm đối tượng chi tiết (Partner/CostCenter).</summary>
+/// <summary>1 dòng định khoản Nợ/Có trên 1 tài khoản kèm đối tượng chi tiết (Partner/CostCenter/Currency).</summary>
 public class JournalLine : IOrgOwned
 {
     public int Id { get; set; }
@@ -73,7 +73,10 @@ public class JournalLine : IOrgOwned
     public string? Note { get; set; }
     public int? PartnerId { get; set; }
     public int? CostCenterId { get; set; }
+    public int? BankAccountId { get; set; }
     public string? TaxCode { get; set; }
+    public string CurrencyCode { get; set; } = "VND";
+    public decimal ExchangeRate { get; set; } = 1m;
     public DateTime? DueDate { get; set; }
 
     public JournalEntry JournalEntry { get; set; } = null!;
@@ -190,7 +193,7 @@ public class PaymentAllocation : IOrgOwned
     public DateTime CreatedAt { get; set; } = DateTime.Now;
 }
 
-/// <summary>Nhật ký kiểm toán (Audit Trail) cho phê duyệt, đảo bút toán, khóa sổ.</summary>
+/// <summary>Nhật ký kiểm toán (Audit Trail) cho phê duyệt, đảo bút toán, khóa sổ, khấu hao, tỷ giá.</summary>
 public class AuditLog : IOrgOwned
 {
     public int Id { get; set; }
@@ -201,4 +204,250 @@ public class AuditLog : IOrgOwned
     public string Actor { get; set; } = "";
     public string Details { get; set; } = "";
     public DateTime CreatedAt { get; set; } = DateTime.Now;
+}
+
+/// <summary>Quỹ Tiền mặt (111) &amp; Tài khoản Ngân hàng / Ví (112) theo Sổ S07/S08.</summary>
+public class BankAccount : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string Code { get; set; } = "";           // TM-VND, VCB-VND, TCB-VND, VCB-USD
+    public string AccountKind { get; set; } = "Bank"; // Cash | Bank | EWallet
+    public string BankCode { get; set; } = "VCB";
+    public string BankName { get; set; } = "";
+    public string? BranchName { get; set; }
+    public string AccountNumber { get; set; } = "";
+    public string AccountHolder { get; set; } = "";
+    public string CurrencyCode { get; set; } = "VND";
+    public string GlAccountCode { get; set; } = "112";
+    public decimal OpeningBalance { get; set; }
+    public string? VietQrBin { get; set; }
+    public bool IsDefault { get; set; }
+    public bool IsActive { get; set; } = true;
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+}
+
+/// <summary>Dòng sao kê ngân hàng (Bank Feed 112) phục vụ đối chiếu tự động S08.</summary>
+public class BankStatementLine : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public int BankAccountId { get; set; }
+    public string BankAccountCode { get; set; } = "";
+    public DateTime TxnDate { get; set; } = DateTime.Today;
+    public string RefNo { get; set; } = "";
+    public int? PartnerId { get; set; }
+    public string? CounterpartyName { get; set; }
+    public string Description { get; set; } = "";
+    public decimal Inflow { get; set; }
+    public decimal Outflow { get; set; }
+    public string MatchStatus { get; set; } = "Unmatched"; // Unmatched | AutoMatched | ManualMatched | Suspense3388
+    public int? MatchedEntryId { get; set; }
+    public int? MatchedInvoiceId { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+}
+
+/// <summary>Tài sản cố định (211/213) &amp; Công cụ dụng cụ phân bổ (242) theo TT45/2013/TT-BTC.</summary>
+public class FixedAsset : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string AssetCode { get; set; } = "";
+    public string AssetName { get; set; } = "";
+    public string AssetGroup { get; set; } = "Tangible_211"; // Tangible_211 | Intangible_213 | Prepaid_242
+    public DateTime AcquireDate { get; set; } = DateTime.Today;
+    public DateTime StartDepDate { get; set; } = DateTime.Today;
+    public decimal OriginalCost { get; set; }
+    public decimal ResidualValue { get; set; }
+    public int UsefulLifeMonths { get; set; } = 36;
+    public decimal MonthlyDepreciation { get; set; }
+    public decimal AccumulatedDep { get; set; }
+    public decimal NetBookValue { get; set; }
+    public string AssetAccount { get; set; } = "211";
+    public string DepAccount { get; set; } = "214";
+    public string ExpenseAccount { get; set; } = "642";
+    public int? CostCenterId { get; set; }
+    public string? CostCenterCode { get; set; }
+    public string Status { get; set; } = "InUse"; // InUse | Suspended | FullyDepreciated | Disposed
+    public DateTime? DisposedAt { get; set; }
+    public decimal DisposalProceeds { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+}
+
+/// <summary>Lịch sử chạy khấu hao TSCĐ &amp; phân bổ 242 hàng tháng (TT45 — Idempotent theo kỳ).</summary>
+public class DepreciationRun : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string PeriodCode { get; set; } = "";
+    public int? FiscalPeriodId { get; set; }
+    public DateTime RunDate { get; set; } = DateTime.Today;
+    public int AssetCount { get; set; }
+    public decimal TotalDepreciation { get; set; }
+    public int? JournalEntryId { get; set; }
+    public string? EntryNo { get; set; }
+    public string RunBy { get; set; } = "chief_acc";
+    public string Status { get; set; } = "Posted";
+    public string? Notes { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+    public List<DepreciationRunLine> Lines { get; set; } = [];
+}
+
+public class DepreciationRunLine : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public int DepreciationRunId { get; set; }
+    public int FixedAssetId { get; set; }
+    public string AssetCode { get; set; } = "";
+    public string AssetName { get; set; } = "";
+    public string CostCenterCode { get; set; } = "HQ";
+    public string ExpenseAccount { get; set; } = "642";
+    public string DepAccount { get; set; } = "214";
+    public decimal DepAmount { get; set; }
+    public decimal ClosingNbv { get; set; }
+    public DepreciationRun DepreciationRun { get; set; } = null!;
+}
+
+/// <summary>Danh mục Tiền tệ &amp; Tỷ giá quy đổi cuối kỳ (VND, USD, CNY, EUR, JPY).</summary>
+public class CurrencyRate : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string CurrencyCode { get; set; } = "USD";
+    public string CurrencyName { get; set; } = "Đô la Mỹ";
+    public int DecimalPlaces { get; set; } = 2;
+    public DateTime EffectiveDate { get; set; } = DateTime.Today;
+    public decimal BuyRate { get; set; }
+    public decimal SellRate { get; set; }
+    public decimal BookRate { get; set; }
+    public decimal ClosingRate { get; set; }
+    public string Source { get; set; } = "VCB";
+    public bool IsBaseCurrency { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+}
+
+/// <summary>Số dư gốc ngoại tệ cần đánh giá lại cuối kỳ theo TK 413 (1122, 131, 331).</summary>
+public class FxMonetaryBalance : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string AccountCode { get; set; } = "331";
+    public string AccountName { get; set; } = "";
+    public string? PartnerCode { get; set; }
+    public string? PartnerName { get; set; }
+    public string CurrencyCode { get; set; } = "USD";
+    public bool IsAssetSide { get; set; } // true: 1122/131 (tăng tỷ giá -> lãi 413); false: 331 (tăng tỷ giá -> lỗ 413)
+    public decimal ForeignAmount { get; set; }
+    public decimal BookRate { get; set; }
+    public string LastRevaluedPeriod { get; set; } = "";
+    public int? LastRevalEntryId { get; set; }
+    public DateTime UpdatedAt { get; set; } = DateTime.Now;
+}
+
+/// <summary>Danh mục Thuế suất &amp; Chính sách Thuế (VAT 0/5/8/10%, FCT, TNCN, NK).</summary>
+public class TaxCodeConfig : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string TaxCode { get; set; } = ""; // VAT10, VAT8, VAT5, VAT0, KCT, FCT55, TNCN10, NK5
+    public string TaxName { get; set; } = "";
+    public string TaxType { get; set; } = "VAT"; // VAT | CIT | PIT | FCT | Import
+    public decimal RatePercent { get; set; }
+    public decimal FctCitPercent { get; set; }
+    public string InputAccountCode { get; set; } = "1331";
+    public string OutputAccountCode { get; set; } = "33311";
+    public decimal RequireNonCashOverAmount { get; set; } = 5_000_000m;
+    public bool IsActive { get; set; } = true;
+}
+
+/// <summary>Tờ khai Thuế 01/GTGT, 01/NTNN, 05/KK-TNCN lưu kỳ kê khai và liên kết XML TT78.</summary>
+public class TaxDeclaration : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string DeclarationNo { get; set; } = "";
+    public string FormCode { get; set; } = "01/GTGT"; // 01/GTGT | 01/NTNN | 05/KK-TNCN
+    public string PeriodCode { get; set; } = "";
+    public DateTime FromDate { get; set; }
+    public DateTime ToDate { get; set; }
+    public decimal CarryForwardPrev22 { get; set; }
+    public decimal InputTaxable23 { get; set; }
+    public decimal InputVat24 { get; set; }
+    public decimal EligibleInputVat25 { get; set; }
+    public decimal OutputTaxable34 { get; set; }
+    public decimal OutputVat35 { get; set; }
+    public decimal TaxPayable40 { get; set; }
+    public decimal CarryForwardNext43 { get; set; }
+    public int Tt78AcceptedCount { get; set; }
+    public string Status { get; set; } = "Draft"; // Draft | Submitted | Accepted
+    public DateTime? SubmittedAt { get; set; }
+    public string? Notes { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+}
+
+/// <summary>Số dư Đầu kỳ Tổng hợp &amp; Chi tiết theo Đối tác / Ngân hàng.</summary>
+public class OpeningBalance : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public int FiscalYear { get; set; } = DateTime.Today.Year;
+    public string AccountCode { get; set; } = "";
+    public string AccountName { get; set; } = "";
+    public int? PartnerId { get; set; }
+    public string? PartnerName { get; set; }
+    public string CurrencyCode { get; set; } = "VND";
+    public decimal DebitVnd { get; set; }
+    public decimal CreditVnd { get; set; }
+    public bool IsLocked { get; set; }
+}
+
+/// <summary>Hàng hóa, Vật tư &amp; Dịch vụ (156/152/511/632).</summary>
+public class AccountingItem : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string Sku { get; set; } = "";
+    public string ItemName { get; set; } = "";
+    public string ItemType { get; set; } = "Goods"; // Goods | Material | Service | Vehicle
+    public string Unit { get; set; } = "Cái";
+    public string CostingMethod { get; set; } = "WeightedAvg"; // WeightedAvg | FIFO
+    public string InventoryAccount { get; set; } = "156";
+    public string RevenueAccount { get; set; } = "511";
+    public string CogsAccount { get; set; } = "632";
+    public decimal StandardCost { get; set; }
+    public decimal StockQty { get; set; }
+    public bool IsActive { get; set; } = true;
+}
+
+/// <summary>Mẫu Định khoản Tự động từ sự kiện liên ứng dụng.</summary>
+public class PostingTemplate : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string TemplateCode { get; set; } = "";
+    public string TemplateName { get; set; } = "";
+    public string SourceApp { get; set; } = "MiniSales";
+    public string DebitAccount { get; set; } = "131";
+    public string CreditAccount { get; set; } = "511";
+    public string? TaxAccount { get; set; }
+    public string AutoPostMode { get; set; } = "AutoPost"; // Draft | AutoPost
+    public bool IsActive { get; set; } = true;
+}
+
+/// <summary>Hàng chờ sự kiện Webhook liên ứng dụng (Idempotent Inbox).</summary>
+public class IntegrationInboxEvent : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string EventId { get; set; } = "";
+    public string SourceApp { get; set; } = "DropshipOpsVN";
+    public string EventType { get; set; } = "ORDER_DELIVERED";
+    public string RefNo { get; set; } = "";
+    public string Description { get; set; } = "";
+    public decimal Amount { get; set; }
+    public string Status { get; set; } = "Processed"; // Pending | Processed | Failed
+    public int? JournalEntryId { get; set; }
+    public DateTime ReceivedAt { get; set; } = DateTime.Now;
+    public DateTime? ProcessedAt { get; set; }
 }

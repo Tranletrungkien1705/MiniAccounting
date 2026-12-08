@@ -61,8 +61,8 @@ body {
 .vc-top-tabs { display: flex; align-items: stretch; gap: 2px; height: 100%; overflow: visible; flex: 1; padding: 0 4px; }
 .vc-top-tab {
   border: none; background: transparent; color: rgba(255,255,255,0.86);
-  padding: 0 10px; font-family: inherit; font-size: 13px; font-weight: 600;
-  cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; flex-shrink: 0;
+  padding: 0 9px; font-family: inherit; font-size: 12.5px; font-weight: 600;
+  cursor: pointer; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; flex-shrink: 0;
   position: relative; transition: color .14s, background .14s; text-decoration: none;
 }
 .vc-top-tab:hover { color: #fff; background: rgba(255,255,255,0.1); }

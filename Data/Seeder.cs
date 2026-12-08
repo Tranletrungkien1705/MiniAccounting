@@ -85,13 +85,20 @@ public static class Seeder
         var requiredAccounts = new (string Code, string Name, AccountType Type, string? Parent, bool ReqPartner, bool ReqCc, string Regime)[]
         {
             ("111", "Tiền mặt", AccountType.Asset, null, false, false, "TT133"),
+            ("1111", "Tiền Việt Nam tại quỹ", AccountType.Asset, "111", false, false, "TT133"),
             ("112", "Tiền gửi ngân hàng", AccountType.Asset, null, false, false, "TT133"),
+            ("11211", "Tiền gửi Vietcombank VND", AccountType.Asset, "112", false, false, "TT133"),
+            ("11212", "Tiền gửi Techcombank VND", AccountType.Asset, "112", false, false, "TT133"),
+            ("1122", "Tiền gửi ngân hàng Ngoại tệ (USD)", AccountType.Asset, "112", false, false, "TT133"),
             ("131", "Phải thu của khách hàng", AccountType.Asset, null, true, false, "TT133"),
             ("133", "Thuế GTGT được khấu trừ", AccountType.Asset, null, false, false, "TT133"),
             ("1331", "Thuế GTGT được khấu trừ của hàng hóa, dịch vụ", AccountType.Asset, "133", false, false, "TT133"),
             ("152", "Nguyên liệu, vật liệu", AccountType.Asset, null, false, false, "TT133"),
             ("156", "Hàng hóa", AccountType.Asset, null, false, false, "TT133"),
             ("211", "Tài sản cố định hữu hình", AccountType.Asset, null, false, false, "TT133"),
+            ("213", "Tài sản cố định vô hình", AccountType.Asset, null, false, false, "TT133"),
+            ("214", "Hao mòn tài sản cố định", AccountType.Asset, null, false, false, "TT133"),
+            ("242", "Chi phí trả trước (CCDC)", AccountType.Asset, null, false, true, "TT133"),
             ("331", "Phải trả cho người bán", AccountType.Liability, null, true, false, "TT133"),
             ("333", "Thuế và các khoản phải nộp Nhà nước", AccountType.Liability, null, false, false, "TT133"),
             ("3331", "Thuế GTGT phải nộp", AccountType.Liability, "333", false, false, "TT133"),
@@ -102,9 +109,13 @@ public static class Seeder
             ("3335", "Thuế thu nhập cá nhân", AccountType.Liability, "333", false, false, "TT133"),
             ("3338", "Thuế nhà thầu nước ngoài (FCT) & thuế khác", AccountType.Liability, "333", false, false, "TT133"),
             ("334", "Phải trả người lao động", AccountType.Liability, null, false, false, "TT133"),
+            ("341", "Vay và nợ thuê tài chính", AccountType.Liability, null, false, false, "TT133"),
             ("352", "Dự phòng phải trả (Bảo hành RO)", AccountType.Liability, null, false, false, "TT133"),
             ("411", "Vốn đầu tư của chủ sở hữu", AccountType.Equity, null, false, false, "TT133"),
+            ("413", "Chênh lệch tỷ giá hối đoái", AccountType.Equity, null, false, false, "TT133"),
             ("421", "Lợi nhuận sau thuế chưa phân phối", AccountType.Equity, null, false, false, "TT133"),
+            ("4211", "LNST chưa phân phối năm trước", AccountType.Equity, "421", false, false, "TT133"),
+            ("4212", "LNST chưa phân phối năm nay", AccountType.Equity, "421", false, false, "TT133"),
             ("511", "Doanh thu bán hàng và cung cấp dịch vụ", AccountType.Revenue, null, false, true, "TT133"),
             ("515", "Doanh thu hoạt động tài chính", AccountType.Revenue, null, false, false, "TT133"),
             ("521", "Các khoản giảm trừ doanh thu", AccountType.Revenue, null, false, true, "TT200"),
@@ -458,6 +469,212 @@ public static class Seeder
             );
             await db.SaveChangesAsync();
         }
+
+        await SeedWave2And3DataAsync(db, orgId);
+    }
+
+    private static async Task SeedWave2And3DataAsync(AppDbContext db, Guid orgId)
+    {
+        var t = DateTime.Today;
+        var partners = await db.Partners.IgnoreQueryFilters().Where(p => p.OrgId == orgId).ToListAsync();
+        var costCenters = await db.CostCenters.IgnoreQueryFilters().Where(c => c.OrgId == orgId).ToListAsync();
+
+        if (!await db.BankAccounts.IgnoreQueryFilters().AnyAsync(b => b.OrgId == orgId))
+        {
+            db.BankAccounts.AddRange(
+                new BankAccount { OrgId = orgId, Code = "TM-VND", AccountKind = "Cash", BankCode = "CASH", BankName = "Quỹ Tiền mặt tại công ty", BranchName = "Trụ sở Cầu Giấy", AccountNumber = "QUY-TM-01", AccountHolder = "VinaCore Enterprise", CurrencyCode = "VND", GlAccountCode = "111", OpeningBalance = 120_000_000m, IsDefault = true },
+                new BankAccount { OrgId = orgId, Code = "VCB-VND", AccountKind = "Bank", BankCode = "VCB", BankName = "Vietcombank — CN Thăng Long", BranchName = "Hà Nội", AccountNumber = "0011008899123", AccountHolder = "CTY CP VINACORE ENTERPRISE", CurrencyCode = "VND", GlAccountCode = "112", OpeningBalance = 450_000_000m, VietQrBin = "970436", IsDefault = true },
+                new BankAccount { OrgId = orgId, Code = "TCB-VND", AccountKind = "Bank", BankCode = "TCB", BankName = "Techcombank — CN Hoàng Quốc Việt", BranchName = "Hà Nội", AccountNumber = "1903668899001", AccountHolder = "CTY CP VINACORE ENTERPRISE", CurrencyCode = "VND", GlAccountCode = "112", OpeningBalance = 280_000_000m, VietQrBin = "970407" },
+                new BankAccount { OrgId = orgId, Code = "VCB-USD", AccountKind = "Bank", BankCode = "VCB", BankName = "Vietcombank Ngoại tệ USD", BranchName = "Sở Giao dịch", AccountNumber = "0011378899456", AccountHolder = "VINACORE ENTERPRISE JSC", CurrencyCode = "USD", GlAccountCode = "1122", OpeningBalance = 365_250_000m, VietQrBin = "970436" }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.BankStatementLines.IgnoreQueryFilters().AnyAsync(b => b.OrgId == orgId))
+        {
+            var vcb = await db.BankAccounts.IgnoreQueryFilters().FirstOrDefaultAsync(b => b.OrgId == orgId && b.Code == "VCB-VND");
+            var tcb = await db.BankAccounts.IgnoreQueryFilters().FirstOrDefaultAsync(b => b.OrgId == orgId && b.Code == "TCB-VND");
+            var pShopee = partners.FirstOrDefault(p => p.PartnerCode == "KH-SHOPEE");
+            var pCreta = partners.FirstOrDefault(p => p.PartnerCode == "KH-AUTO-CRETA");
+            var pThanhDat = partners.FirstOrDefault(p => p.PartnerCode == "KH-LE-HN");
+            db.BankStatementLines.AddRange(
+                new BankStatementLine { OrgId = orgId, BankAccountId = vcb?.Id ?? 0, BankAccountCode = "VCB-VND", TxnDate = t.AddDays(-12), RefNo = "VCB-SAN-1205", PartnerId = pShopee?.Id, CounterpartyName = "SHOPEE PAYOUT", Description = "Giải ngân ví TikTok Shop & Shopee Mall UNC-SAN-1205", Inflow = 233_750_000m, Outflow = 0m, MatchStatus = "AutoMatched" },
+                new BankStatementLine { OrgId = orgId, BankAccountId = vcb?.Id ?? 0, BankAccountCode = "VCB-VND", TxnDate = t.AddDays(-8), RefNo = "VCB-998811", PartnerId = pCreta?.Id, CounterpartyName = "MINH PHAT AUTO", Description = "Đặt cọc Hyundai Creta HD-SR-2026-088", Inflow = 215_000_000m, Outflow = 0m, MatchStatus = "AutoMatched" },
+                new BankStatementLine { OrgId = orgId, BankAccountId = vcb?.Id ?? 0, BankAccountCode = "VCB-VND", TxnDate = t.AddDays(-2), RefNo = "VCB-SP-2602", PartnerId = pShopee?.Id, CounterpartyName = "SHOPEE VIETNAM", Description = "Thanh toán công nợ còn lại HD-SP-2026-002", Inflow = 17_600_000m, Outflow = 0m, MatchStatus = "Unmatched" },
+                new BankStatementLine { OrgId = orgId, BankAccountId = tcb?.Id ?? 0, BankAccountCode = "TCB-VND", TxnDate = t.AddDays(-3), RefNo = "UNC-LUONG-11", CounterpartyName = "CHI LUONG T11", Description = "Chi lương nhân viên & KTV xưởng RO tháng 11", Inflow = 0m, Outflow = 79_800_000m, MatchStatus = "AutoMatched" },
+                new BankStatementLine { OrgId = orgId, BankAccountId = tcb?.Id ?? 0, BankAccountCode = "TCB-VND", TxnDate = t.AddDays(-1), RefNo = "TCB-TD-2609", PartnerId = pThanhDat?.Id, CounterpartyName = "VAN TAI THANH DAT", Description = "Thu nợ đợt 2 HD-TD-2026-099", Inflow = 65_000_000m, Outflow = 0m, MatchStatus = "Unmatched" }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.FixedAssets.IgnoreQueryFilters().AnyAsync(f => f.OrgId == orgId))
+        {
+            var ccShow = costCenters.FirstOrDefault(c => c.Code == "SHOWROOM");
+            var ccHq = costCenters.FirstOrDefault(c => c.Code == "HQ");
+            var ccRo = costCenters.FirstOrDefault(c => c.Code == "RO");
+            var ccTts = costCenters.FirstOrDefault(c => c.Code == "TTS");
+
+            db.FixedAssets.AddRange(
+                new FixedAsset
+                {
+                    OrgId = orgId, AssetCode = "TSCD-211-01", AssetName = "Xe nâng kho điện Toyota 2.5T",
+                    AssetGroup = "Tangible_211", AcquireDate = t.AddMonths(-6), StartDepDate = t.AddMonths(-6),
+                    OriginalCost = 420_000_000m, ResidualValue = 0m, UsefulLifeMonths = 60,
+                    MonthlyDepreciation = 7_000_000m, AccumulatedDep = 42_000_000m, NetBookValue = 378_000_000m,
+                    AssetAccount = "211", DepAccount = "214", ExpenseAccount = "641",
+                    CostCenterId = ccTts?.Id, CostCenterCode = "TTS", Status = "InUse"
+                },
+                new FixedAsset
+                {
+                    OrgId = orgId, AssetCode = "TSCD-211-02", AssetName = "Hệ thống Cầu nâng 2 trụ & Thiết bị chẩn đoán RO",
+                    AssetGroup = "Tangible_211", AcquireDate = t.AddMonths(-10), StartDepDate = t.AddMonths(-10),
+                    OriginalCost = 360_000_000m, ResidualValue = 0m, UsefulLifeMonths = 60,
+                    MonthlyDepreciation = 6_000_000m, AccumulatedDep = 60_000_000m, NetBookValue = 300_000_000m,
+                    AssetAccount = "211", DepAccount = "214", ExpenseAccount = "642",
+                    CostCenterId = ccRo?.Id, CostCenterCode = "RO", Status = "InUse"
+                },
+                new FixedAsset
+                {
+                    OrgId = orgId, AssetCode = "TSCD-213-01", AssetName = "Bản quyền Phần mềm Kế toán & Hóa đơn ĐT Enterprise",
+                    AssetGroup = "Intangible_213", AcquireDate = t.AddMonths(-4), StartDepDate = t.AddMonths(-4),
+                    OriginalCost = 144_000_000m, ResidualValue = 0m, UsefulLifeMonths = 36,
+                    MonthlyDepreciation = 4_000_000m, AccumulatedDep = 16_000_000m, NetBookValue = 128_000_000m,
+                    AssetAccount = "213", DepAccount = "214", ExpenseAccount = "642",
+                    CostCenterId = ccHq?.Id, CostCenterCode = "HQ", Status = "InUse"
+                },
+                new FixedAsset
+                {
+                    OrgId = orgId, AssetCode = "CCDC-242-01", AssetName = "Chi phí cải tạo nội thất & Bảng hiệu Showroom Giải Phóng",
+                    AssetGroup = "Prepaid_242", AcquireDate = t.AddMonths(-3), StartDepDate = t.AddMonths(-3),
+                    OriginalCost = 96_000_000m, ResidualValue = 0m, UsefulLifeMonths = 24,
+                    MonthlyDepreciation = 4_000_000m, AccumulatedDep = 12_000_000m, NetBookValue = 84_000_000m,
+                    AssetAccount = "242", DepAccount = "242", ExpenseAccount = "641",
+                    CostCenterId = ccShow?.Id, CostCenterCode = "SHOWROOM", Status = "InUse"
+                }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.DepreciationRuns.IgnoreQueryFilters().AnyAsync(r => r.OrgId == orgId))
+        {
+            var prevPeriod = t.AddMonths(-2).ToString("yyyy-MM");
+            var assets = await db.FixedAssets.IgnoreQueryFilters().Where(a => a.OrgId == orgId).ToListAsync();
+            var run = new DepreciationRun
+            {
+                OrgId = orgId, PeriodCode = prevPeriod, RunDate = new DateTime(t.Year, t.Month, 1).AddMonths(-1).AddDays(-1),
+                AssetCount = assets.Count, TotalDepreciation = assets.Sum(a => a.MonthlyDepreciation),
+                EntryNo = "KH-" + prevPeriod, RunBy = "chief_acc", Status = "Posted",
+                Notes = $"Khấu hao TSCĐ & phân bổ CCDC TT45 kỳ {prevPeriod}",
+                Lines = assets.Select(a => new DepreciationRunLine
+                {
+                    OrgId = orgId, FixedAssetId = a.Id, AssetCode = a.AssetCode, AssetName = a.AssetName,
+                    CostCenterCode = a.CostCenterCode ?? "HQ", ExpenseAccount = a.ExpenseAccount,
+                    DepAccount = a.DepAccount, DepAmount = a.MonthlyDepreciation, ClosingNbv = a.NetBookValue
+                }).ToList()
+            };
+            db.DepreciationRuns.Add(run);
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.CurrencyRates.IgnoreQueryFilters().AnyAsync(c => c.OrgId == orgId))
+        {
+            db.CurrencyRates.AddRange(
+                new CurrencyRate { OrgId = orgId, CurrencyCode = "VND", CurrencyName = "Việt Nam Đồng", DecimalPlaces = 0, EffectiveDate = t, BuyRate = 1m, SellRate = 1m, BookRate = 1m, ClosingRate = 1m, Source = "SBV", IsBaseCurrency = true },
+                new CurrencyRate { OrgId = orgId, CurrencyCode = "USD", CurrencyName = "Đô la Mỹ (USD)", DecimalPlaces = 2, EffectiveDate = t, BuyRate = 25_280m, SellRate = 25_450m, BookRate = 25_100m, ClosingRate = 25_420m, Source = "VCB" },
+                new CurrencyRate { OrgId = orgId, CurrencyCode = "CNY", CurrencyName = "Nhân dân tệ (CNY)", DecimalPlaces = 2, EffectiveDate = t, BuyRate = 3_480m, SellRate = 3_560m, BookRate = 3_460m, ClosingRate = 3_525m, Source = "VCB" },
+                new CurrencyRate { OrgId = orgId, CurrencyCode = "EUR", CurrencyName = "Đồng Euro (EUR)", DecimalPlaces = 2, EffectiveDate = t, BuyRate = 26_750m, SellRate = 27_400m, BookRate = 26_900m, ClosingRate = 27_120m, Source = "VCB" }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.FxMonetaryBalances.IgnoreQueryFilters().AnyAsync(f => f.OrgId == orgId))
+        {
+            db.FxMonetaryBalances.AddRange(
+                new FxMonetaryBalance { OrgId = orgId, AccountCode = "1122", AccountName = "Tiền gửi ngoại tệ VCB USD", PartnerCode = "VCB-USD", PartnerName = "Vietcombank Ngoại tệ", CurrencyCode = "USD", IsAssetSide = true, ForeignAmount = 14_550m, BookRate = 25_100m },
+                new FxMonetaryBalance { OrgId = orgId, AccountCode = "331", AccountName = "Phải trả nhà cung cấp nhập khẩu USD", PartnerCode = "NCC-SZ-HUB", PartnerName = "Shenzhen TechLink Electronics", CurrencyCode = "USD", IsAssetSide = false, ForeignAmount = 7_370m, BookRate = 25_100m },
+                new FxMonetaryBalance { OrgId = orgId, AccountCode = "331", AccountName = "Phải trả quảng cáo Meta Ireland (FCT)", PartnerCode = "NCC-META-FCT", PartnerName = "Meta Platforms Ireland", CurrencyCode = "USD", IsAssetSide = false, ForeignAmount = 1_600m, BookRate = 25_150m }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.TaxCodeConfigs.IgnoreQueryFilters().AnyAsync(x => x.OrgId == orgId))
+        {
+            db.TaxCodeConfigs.AddRange(
+                new TaxCodeConfig { OrgId = orgId, TaxCode = "VAT10", TaxName = "Thuế GTGT 10% (Chuẩn)", TaxType = "VAT", RatePercent = 10m, InputAccountCode = "1331", OutputAccountCode = "33311", RequireNonCashOverAmount = 5_000_000m },
+                new TaxCodeConfig { OrgId = orgId, TaxCode = "VAT8", TaxName = "Thuế GTGT 8% (Nghị quyết giảm thuế)", TaxType = "VAT", RatePercent = 8m, InputAccountCode = "1331", OutputAccountCode = "33311", RequireNonCashOverAmount = 5_000_000m },
+                new TaxCodeConfig { OrgId = orgId, TaxCode = "VAT5", TaxName = "Thuế GTGT 5%", TaxType = "VAT", RatePercent = 5m, InputAccountCode = "1331", OutputAccountCode = "33311", RequireNonCashOverAmount = 5_000_000m },
+                new TaxCodeConfig { OrgId = orgId, TaxCode = "VAT0", TaxName = "Thuế GTGT 0% (Xuất khẩu)", TaxType = "VAT", RatePercent = 0m, InputAccountCode = "1331", OutputAccountCode = "33311", RequireNonCashOverAmount = 5_000_000m },
+                new TaxCodeConfig { OrgId = orgId, TaxCode = "FCT55", TaxName = "Thuế Nhà thầu nước ngoài (5% GTGT + 5% TNDN)", TaxType = "FCT", RatePercent = 5m, FctCitPercent = 5m, InputAccountCode = "1331", OutputAccountCode = "3338", RequireNonCashOverAmount = 0m },
+                new TaxCodeConfig { OrgId = orgId, TaxCode = "TNCN10", TaxName = "Khấu trừ TNCN KOC vãng lai 10% (>= 2tr)", TaxType = "PIT", RatePercent = 10m, InputAccountCode = "3335", OutputAccountCode = "3335", RequireNonCashOverAmount = 2_000_000m }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.TaxDeclarations.IgnoreQueryFilters().AnyAsync(x => x.OrgId == orgId))
+        {
+            var prevP = t.AddMonths(-1);
+            var prevStart = new DateTime(prevP.Year, prevP.Month, 1);
+            var prevEnd = prevStart.AddMonths(1).AddDays(-1);
+            db.TaxDeclarations.Add(new TaxDeclaration
+            {
+                OrgId = orgId, DeclarationNo = $"TK-01GTGT-{prevP:yyyyMM}", FormCode = "01/GTGT",
+                PeriodCode = prevP.ToString("yyyy-MM"), FromDate = prevStart, ToDate = prevEnd,
+                CarryForwardPrev22 = 0m, InputTaxable23 = 188_700_000m, InputVat24 = 18_870_000m,
+                EligibleInputVat25 = 18_870_000m, OutputTaxable34 = 240_000_000m, OutputVat35 = 24_000_000m,
+                TaxPayable40 = 5_130_000m, CarryForwardNext43 = 0m, Tt78AcceptedCount = 2,
+                Status = "Submitted", SubmittedAt = prevEnd.AddDays(12),
+                Notes = "Tờ khai 01/GTGT kỳ trước đã đối chiếu TT78 & nộp NSNN"
+            });
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.OpeningBalances.IgnoreQueryFilters().AnyAsync(x => x.OrgId == orgId))
+        {
+            var yr = t.Year;
+            db.OpeningBalances.AddRange(
+                new OpeningBalance { OrgId = orgId, FiscalYear = yr, AccountCode = "111", AccountName = "Tiền mặt tại quỹ", DebitVnd = 120_000_000m, IsLocked = true },
+                new OpeningBalance { OrgId = orgId, FiscalYear = yr, AccountCode = "112", AccountName = "Tiền gửi ngân hàng VCB/TCB", DebitVnd = 730_000_000m, IsLocked = true },
+                new OpeningBalance { OrgId = orgId, FiscalYear = yr, AccountCode = "156", AccountName = "Hàng hóa tồn kho đầu năm", DebitVnd = 150_000_000m, IsLocked = true },
+                new OpeningBalance { OrgId = orgId, FiscalYear = yr, AccountCode = "211", AccountName = "TSCĐ hữu hình đầu kỳ", DebitVnd = 780_000_000m, IsLocked = true },
+                new OpeningBalance { OrgId = orgId, FiscalYear = yr, AccountCode = "214", AccountName = "Hao mòn lũy kế đầu kỳ", CreditVnd = 102_000_000m, IsLocked = true },
+                new OpeningBalance { OrgId = orgId, FiscalYear = yr, AccountCode = "411", AccountName = "Vốn góp chủ sở hữu đầu năm", CreditVnd = 1_678_000_000m, IsLocked = true }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.AccountingItems.IgnoreQueryFilters().AnyAsync(x => x.OrgId == orgId))
+        {
+            db.AccountingItems.AddRange(
+                new AccountingItem { OrgId = orgId, Sku = "SKU-DEN-26", ItemName = "Đèn màn hình LED Pro USB-C", ItemType = "Goods", Unit = "Bộ", CostingMethod = "WeightedAvg", InventoryAccount = "156", RevenueAccount = "511", CogsAccount = "632", StandardCost = 850_000m, StockQty = 240m },
+                new AccountingItem { OrgId = orgId, Sku = "SKU-HUB-08", ItemName = "Hub USB-C 8-in-1 Aluminum", ItemType = "Goods", Unit = "Cái", CostingMethod = "WeightedAvg", InventoryAccount = "156", RevenueAccount = "511", CogsAccount = "632", StandardCost = 420_000m, StockQty = 380m },
+                new AccountingItem { OrgId = orgId, Sku = "CAR-CRETA-26", ItemName = "Xe ô tô Hyundai Creta 1.5 Đặc biệt", ItemType = "Vehicle", Unit = "Xe", CostingMethod = "FIFO", InventoryAccount = "156", RevenueAccount = "511", CogsAccount = "632", StandardCost = 585_000_000m, StockQty = 3m },
+                new AccountingItem { OrgId = orgId, Sku = "PT-LOC-40K", ItemName = "Bộ phụ tùng bảo dưỡng định kỳ 40.000km", ItemType = "Material", Unit = "Bộ", CostingMethod = "WeightedAvg", InventoryAccount = "152", RevenueAccount = "511", CogsAccount = "632", StandardCost = 1_850_000m, StockQty = 65m },
+                new AccountingItem { OrgId = orgId, Sku = "DV-RO-BH", ItemName = "Dịch vụ sửa chữa & bảo hành RO", ItemType = "Service", Unit = "Lệnh", CostingMethod = "WeightedAvg", InventoryAccount = "156", RevenueAccount = "511", CogsAccount = "632", StandardCost = 1_200_000m, StockQty = 0m }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.PostingTemplates.IgnoreQueryFilters().AnyAsync(x => x.OrgId == orgId))
+        {
+            db.PostingTemplates.AddRange(
+                new PostingTemplate { OrgId = orgId, TemplateCode = "TPL-SALES-AR", TemplateName = "Bán hàng ghi nhận công nợ & VAT đầu ra", SourceApp = "MiniSales", DebitAccount = "131", CreditAccount = "511", TaxAccount = "33311", AutoPostMode = "AutoPost" },
+                new PostingTemplate { OrgId = orgId, TemplateCode = "TPL-ECOM-FEE", TemplateName = "Giải ngân ví TikTok/Shopee & cấn trừ phí sàn", SourceApp = "DropshipOpsVN", DebitAccount = "112", CreditAccount = "131", TaxAccount = "1331", AutoPostMode = "AutoPost" },
+                new PostingTemplate { OrgId = orgId, TemplateCode = "TPL-WMS-COGS", TemplateName = "Xuất kho bán hàng ghi nhận giá vốn BQGQ", SourceApp = "MiniWMS", DebitAccount = "632", CreditAccount = "156", AutoPostMode = "AutoPost" },
+                new PostingTemplate { OrgId = orgId, TemplateCode = "TPL-HRM-PAY", TemplateName = "Hạch toán bảng lương & khấu trừ TNCN", SourceApp = "MiniHRM", DebitAccount = "642", CreditAccount = "334", TaxAccount = "3335", AutoPostMode = "Draft" }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.IntegrationInboxEvents.IgnoreQueryFilters().AnyAsync(x => x.OrgId == orgId))
+        {
+            db.IntegrationInboxEvents.AddRange(
+                new IntegrationInboxEvent { OrgId = orgId, EventId = "EVT-DS-2026-1201", SourceApp = "DropshipOpsVN", EventType = "ORDER_DELIVERED", RefNo = "TT-2026-1201", Description = "Đồng bộ phiên đối soát TikTok Shop kỳ T12", Amount = 154_000_000m, Status = "Processed", ReceivedAt = t.AddDays(-18), ProcessedAt = t.AddDays(-18) },
+                new IntegrationInboxEvent { OrgId = orgId, EventId = "EVT-SR-2026-088", SourceApp = "MiniShowroom", EventType = "VEHICLE_SOLD", RefNo = "HD-SR-2026-088", Description = "Bàn giao xe Hyundai Creta — xuất HĐĐT", Amount = 715_000_000m, Status = "Processed", ReceivedAt = t.AddDays(-8), ProcessedAt = t.AddDays(-8) },
+                new IntegrationInboxEvent { OrgId = orgId, EventId = "EVT-WMS-2026-09", SourceApp = "MiniWMS", EventType = "COGS_ISSUE", RefNo = "XK-TM-1202", Description = "Xuất kho giá vốn đơn hàng TMĐT", Amount = 138_000_000m, Status = "Processed", ReceivedAt = t.AddDays(-16), ProcessedAt = t.AddDays(-16) },
+                new IntegrationInboxEvent { OrgId = orgId, EventId = "EVT-TVAN-2026-88", SourceApp = "QinvoiceLite", EventType = "TT78_CQT_SIGNED", RefNo = "HD-SR-2026-088", Description = "Cấp mã CQT XML TT78 2.1.0 thành công", Amount = 715_000_000m, Status = "Processed", ReceivedAt = t.AddDays(-8), ProcessedAt = t.AddDays(-8) }
+            );
+            await db.SaveChangesAsync();
+        }
     }
 
     /// <summary>Seed hệ thống tài khoản chuẩn TT133 cho 1 tổ chức (dùng cả org mặc định lẫn org mới đăng ký).</summary>
@@ -581,7 +798,11 @@ public static class Seeder
         if (!wasOpen) await conn.OpenAsync();
         try
         {
-            await db.Database.ExecuteSqlRawAsync("CREATE SCHEMA IF NOT EXISTS miniaccounting");
+            using (var schemaCmd = conn.CreateCommand())
+            {
+                schemaCmd.CommandText = "CREATE SCHEMA IF NOT EXISTS miniaccounting";
+                await schemaCmd.ExecuteNonQueryAsync();
+            }
             var existingTables = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             using (var cmd = conn.CreateCommand())
             {
