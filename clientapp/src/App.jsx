@@ -166,19 +166,16 @@ function ShellLayout({
 
         <div className="vc-top-right">
           <button type="button" className="vc-top-btn" onClick={() => onDownload(() => api.exportLedgerXlsx())}>
-            <Icon.Download /> Xuất Excel (.xlsx)
+            <Icon.Download /> Excel (.xlsx)
           </button>
           <button type="button" className="vc-top-btn" onClick={() => onDownload(() => api.exportReportsPdf())}>
             <Icon.Download /> In / Tải PDF
           </button>
           <button type="button" className="vc-top-btn" onClick={() => onOpenXml(0)}>
-            <Icon.Xml /> XML TT78 / Hilo
+            <Icon.Xml /> XML TT78
           </button>
           <button type="button" className="vc-top-btn" onClick={onOpenCmd}>
-            <Icon.Search /> Tìm <span className="vc-kbd">Ctrl+K</span>
-          </button>
-          <button type="button" className="vc-top-btn solid" onClick={onOpenNewEntry}>
-            <Icon.Plus /> Định khoản
+            <Icon.Search /> <span className="vc-kbd">Ctrl+K</span>
           </button>
         </div>
       </header>
