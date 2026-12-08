@@ -8,17 +8,27 @@ public static class Seeder
     public static async Task SeedAsync(AppDbContext db)
     {
         await db.Database.EnsureCreatedAsync();
-        await MigratePostgresAsync(db);   // DB cloud cũ: thêm Orgs + cột OrgId nếu thiếu
+        await MigrateSqliteAutoAsync(db);
+        await MigratePostgresAsync(db);
 
         if (!await db.Orgs.AnyAsync(o => o.Id == TenantContext.DefaultOrgId))
         {
-            db.Orgs.Add(new Org { Id = TenantContext.DefaultOrgId, Name = "Demo Accounting", ApiKey = TenantContext.DefaultApiKey });
+            db.Orgs.Add(new Org
+            {
+                Id = TenantContext.DefaultOrgId,
+                Name = "VinaCore Enterprise Accounting",
+                ApiKey = TenantContext.DefaultApiKey,
+                TaxCode = "0101234567",
+                Address = "Tầng 6, Tòa nhà AC, Duy Tân, Cầu Giấy, Hà Nội",
+                AccountingRegime = "TT133",
+                NonCashVatThreshold = 5_000_000m
+            });
             await db.SaveChangesAsync();
         }
 
-        await SeedChartForOrgAsync(db, TenantContext.DefaultOrgId);   // hệ thống TK cho org mặc định
+        await SeedChartForOrgAsync(db, TenantContext.DefaultOrgId);
 
-        if (!await db.JournalEntries.AnyAsync())
+        if (!await db.JournalEntries.IgnoreQueryFilters().AnyAsync(e => e.OrgId == TenantContext.DefaultOrgId))
         {
             int n = 0;
             JournalEntry E(DateTime d, string desc, string? refNo, params (string acc, decimal debit, decimal credit)[] lines)
@@ -26,9 +36,24 @@ public static class Seeder
                 n++;
                 return new JournalEntry
                 {
+                    OrgId = TenantContext.DefaultOrgId,
                     EntryNo = $"BT{d:yyMMdd}-{n:D4}",
-                    Date = d, Description = desc, RefNo = refNo, CreatedBy = "seed",
-                    Lines = lines.Select(x => new JournalLine { AccountCode = x.acc, Debit = x.debit, Credit = x.credit }).ToList()
+                    Date = d,
+                    Description = desc,
+                    RefNo = refNo,
+                    CreatedBy = "seed",
+                    ApprovedBy = "chief_acc",
+                    ApprovedAt = d,
+                    PostedAt = d,
+                    EntryType = "Standard",
+                    Status = "Posted",
+                    Lines = lines.Select(x => new JournalLine
+                    {
+                        OrgId = TenantContext.DefaultOrgId,
+                        AccountCode = x.acc,
+                        Debit = x.debit,
+                        Credit = x.credit
+                    }).ToList()
                 };
             }
             var t = DateTime.Today;
@@ -52,39 +77,45 @@ public static class Seeder
         await SeedRichEnterpriseDataAsync(db);
     }
 
-    /// <summary>Backfill idempotent hệ thống tài khoản TT133/TT200 mở rộng và 17 bút toán kép doanh nghiệp TMĐT &amp; Ô tô.</summary>
+    /// <summary>Backfill idempotent hệ thống tài khoản TT133/TT200/TT88 mở rộng, 17 bút toán kép và dữ liệu Master/AR/AP.</summary>
     public static async Task SeedRichEnterpriseDataAsync(AppDbContext db)
     {
         var orgId = TenantContext.DefaultOrgId;
 
-        // 1. Đảm bảo đủ tài khoản TT133/TT200 cho TMĐT, xuất nhập khẩu chính ngạch, showroom & bảo hành
-        var requiredAccounts = new (string Code, string Name, AccountType Type, string? Parent)[]
+        var requiredAccounts = new (string Code, string Name, AccountType Type, string? Parent, bool ReqPartner, bool ReqCc, string Regime)[]
         {
-            ("111", "Tiền mặt", AccountType.Asset, null),
-            ("112", "Tiền gửi ngân hàng", AccountType.Asset, null),
-            ("131", "Phải thu của khách hàng", AccountType.Asset, null),
-            ("133", "Thuế GTGT được khấu trừ", AccountType.Asset, null),
-            ("1331", "Thuế GTGT được khấu trừ của hàng hóa, dịch vụ", AccountType.Asset, "133"),
-            ("156", "Hàng hóa", AccountType.Asset, null),
-            ("331", "Phải trả cho người bán", AccountType.Liability, null),
-            ("333", "Thuế và các khoản phải nộp Nhà nước", AccountType.Liability, null),
-            ("3331", "Thuế GTGT phải nộp", AccountType.Liability, "333"),
-            ("33311", "Thuế GTGT đầu ra phải nộp", AccountType.Liability, "3331"),
-            ("33312", "Thuế GTGT hàng nhập khẩu", AccountType.Liability, "3331"),
-            ("3333", "Thuế xuất, nhập khẩu", AccountType.Liability, "333"),
-            ("3334", "Thuế thu nhập doanh nghiệp", AccountType.Liability, "333"),
-            ("3335", "Thuế thu nhập cá nhân", AccountType.Liability, "333"),
-            ("3338", "Thuế nhà thầu nước ngoài (FCT) & thuế khác", AccountType.Liability, "333"),
-            ("334", "Phải trả người lao động", AccountType.Liability, null),
-            ("352", "Dự phòng phải trả (Bảo hành RO)", AccountType.Liability, null),
-            ("411", "Vốn đầu tư của chủ sở hữu", AccountType.Equity, null),
-            ("421", "Lợi nhuận sau thuế chưa phân phối", AccountType.Equity, null),
-            ("511", "Doanh thu bán hàng và cung cấp dịch vụ", AccountType.Revenue, null),
-            ("632", "Giá vốn hàng bán", AccountType.Expense, null),
-            ("641", "Chi phí bán hàng (Sàn TMĐT & Ads)", AccountType.Expense, null),
-            ("642", "Chi phí quản lý kinh doanh", AccountType.Expense, null),
-            ("8211", "Chi phí thuế TNDN hiện hành", AccountType.Expense, null),
-            ("911", "Xác định kết quả kinh doanh", AccountType.Equity, null)
+            ("111", "Tiền mặt", AccountType.Asset, null, false, false, "TT133"),
+            ("112", "Tiền gửi ngân hàng", AccountType.Asset, null, false, false, "TT133"),
+            ("131", "Phải thu của khách hàng", AccountType.Asset, null, true, false, "TT133"),
+            ("133", "Thuế GTGT được khấu trừ", AccountType.Asset, null, false, false, "TT133"),
+            ("1331", "Thuế GTGT được khấu trừ của hàng hóa, dịch vụ", AccountType.Asset, "133", false, false, "TT133"),
+            ("152", "Nguyên liệu, vật liệu", AccountType.Asset, null, false, false, "TT133"),
+            ("156", "Hàng hóa", AccountType.Asset, null, false, false, "TT133"),
+            ("211", "Tài sản cố định hữu hình", AccountType.Asset, null, false, false, "TT133"),
+            ("331", "Phải trả cho người bán", AccountType.Liability, null, true, false, "TT133"),
+            ("333", "Thuế và các khoản phải nộp Nhà nước", AccountType.Liability, null, false, false, "TT133"),
+            ("3331", "Thuế GTGT phải nộp", AccountType.Liability, "333", false, false, "TT133"),
+            ("33311", "Thuế GTGT đầu ra phải nộp", AccountType.Liability, "3331", false, false, "TT133"),
+            ("33312", "Thuế GTGT hàng nhập khẩu", AccountType.Liability, "3331", false, false, "TT133"),
+            ("3333", "Thuế xuất, nhập khẩu", AccountType.Liability, "333", false, false, "TT133"),
+            ("3334", "Thuế thu nhập doanh nghiệp", AccountType.Liability, "333", false, false, "TT133"),
+            ("3335", "Thuế thu nhập cá nhân", AccountType.Liability, "333", false, false, "TT133"),
+            ("3338", "Thuế nhà thầu nước ngoài (FCT) & thuế khác", AccountType.Liability, "333", false, false, "TT133"),
+            ("334", "Phải trả người lao động", AccountType.Liability, null, false, false, "TT133"),
+            ("352", "Dự phòng phải trả (Bảo hành RO)", AccountType.Liability, null, false, false, "TT133"),
+            ("411", "Vốn đầu tư của chủ sở hữu", AccountType.Equity, null, false, false, "TT133"),
+            ("421", "Lợi nhuận sau thuế chưa phân phối", AccountType.Equity, null, false, false, "TT133"),
+            ("511", "Doanh thu bán hàng và cung cấp dịch vụ", AccountType.Revenue, null, false, true, "TT133"),
+            ("515", "Doanh thu hoạt động tài chính", AccountType.Revenue, null, false, false, "TT133"),
+            ("521", "Các khoản giảm trừ doanh thu", AccountType.Revenue, null, false, true, "TT200"),
+            ("632", "Giá vốn hàng bán", AccountType.Expense, null, false, true, "TT133"),
+            ("635", "Chi phí tài chính", AccountType.Expense, null, false, false, "TT133"),
+            ("641", "Chi phí bán hàng (Sàn TMĐT & Ads)", AccountType.Expense, null, false, true, "TT200"),
+            ("642", "Chi phí quản lý kinh doanh", AccountType.Expense, null, false, true, "TT133"),
+            ("711", "Thu nhập khác", AccountType.Revenue, null, false, false, "TT133"),
+            ("811", "Chi phí khác", AccountType.Expense, null, false, false, "TT133"),
+            ("8211", "Chi phí thuế TNDN hiện hành", AccountType.Expense, null, false, false, "TT200"),
+            ("911", "Xác định kết quả kinh doanh", AccountType.Equity, null, false, false, "TT133")
         };
 
         var existingCodes = (await db.Accounts.IgnoreQueryFilters()
@@ -94,18 +125,32 @@ public static class Seeder
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var addedAcc = false;
-        foreach (var (code, name, type, parent) in requiredAccounts)
+        foreach (var (code, name, type, parent, reqP, reqC, regime) in requiredAccounts)
         {
             if (!existingCodes.Contains(code))
             {
-                db.Accounts.Add(new Account { OrgId = orgId, Code = code, Name = name, Type = type, ParentCode = parent, IsActive = true });
+                db.Accounts.Add(new Account
+                {
+                    OrgId = orgId,
+                    Code = code,
+                    Name = name,
+                    Type = type,
+                    Nature = code is "131" or "331" or "333" ? "Both" : (type is AccountType.Asset or AccountType.Expense ? "Debit" : "Credit"),
+                    Level = code.Length <= 3 ? 1 : (code.Length == 4 ? 2 : 3),
+                    ParentCode = parent,
+                    AllowDirectPosting = true,
+                    RequirePartner = reqP,
+                    RequireCostCenter = reqC,
+                    Regime = regime,
+                    IsActive = true
+                });
                 existingCodes.Add(code);
                 addedAcc = true;
             }
         }
         if (addedAcc) await db.SaveChangesAsync();
 
-        // 2. Backfill idempotent 17 bút toán kép cân Nợ = Có theo mã chứng từ BT-2026-DS01..17
+        // 2. Backfill idempotent 17 bút toán kép cân Nợ = Có (tổng = 23 bút toán seed chuẩn)
         var existingEntries = (await db.JournalEntries.IgnoreQueryFilters()
             .Where(e => e.OrgId == orgId)
             .Select(e => e.EntryNo)
@@ -122,6 +167,11 @@ public static class Seeder
                 Description = desc,
                 RefNo = refNo,
                 CreatedBy = "seed-enterprise",
+                ApprovedBy = "chief_acc",
+                ApprovedAt = date,
+                PostedAt = date,
+                EntryType = "Standard",
+                Status = "Posted",
                 Lines = lines.Select(x => new JournalLine
                 {
                     OrgId = orgId,
@@ -221,58 +271,396 @@ public static class Seeder
             }
         }
         if (addedEntries) await db.SaveChangesAsync();
+
+        // 3. Seed Partners, CostCenters, FiscalPeriods & AR/AP Invoices idempotently
+        await SeedMasterAndSubledgerAsync(db, orgId);
     }
 
-    private static Account A(string code, string name, AccountType type, string? parent = null) =>
-        new() { Code = code, Name = name, Type = type, ParentCode = parent };
+    private static async Task SeedMasterAndSubledgerAsync(AppDbContext db, Guid orgId)
+    {
+        var t = DateTime.Today;
+
+        if (!await db.CostCenters.IgnoreQueryFilters().AnyAsync(c => c.OrgId == orgId))
+        {
+            db.CostCenters.AddRange(
+                new CostCenter { OrgId = orgId, Code = "TTS", Name = "Kênh TikTok Shop VN", Category = "Channel", ManagerName = "Nguyễn Minh Anh", MonthlyBudget = 120_000_000m },
+                new CostCenter { OrgId = orgId, Code = "SHOPEE", Name = "Kênh Shopee Mall VN", Category = "Channel", ManagerName = "Trần Thu Hà", MonthlyBudget = 95_000_000m },
+                new CostCenter { OrgId = orgId, Code = "SHOWROOM", Name = "Showroom Ô tô Giải Phóng", Category = "Branch", ManagerName = "Lê Hoàng Nam", MonthlyBudget = 250_000_000m },
+                new CostCenter { OrgId = orgId, Code = "RO", Name = "Xưởng Dịch vụ & Bảo hành RO", Category = "Department", ManagerName = "Phạm Quốc Tuấn", MonthlyBudget = 80_000_000m },
+                new CostCenter { OrgId = orgId, Code = "HQ", Name = "Trụ sở Văn phòng & Kế toán", Category = "Department", ManagerName = "Vũ Thị Lan", MonthlyBudget = 65_000_000m }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.Partners.IgnoreQueryFilters().AnyAsync(p => p.OrgId == orgId))
+        {
+            db.Partners.AddRange(
+                new Partner { OrgId = orgId, PartnerCode = "KH-TIKTOK", PartnerName = "Công ty TNHH TikTok Shop Việt Nam", TaxCode = "0316549876", PartnerGroup = "Customer", ChannelTag = "TikTok", Phone = "028-3822-9999", Email = "settlement@tiktokshop.vn", Address = "Quận 1, TP. Hồ Chí Minh", CreditLimit = 500_000_000m, PaymentTermDays = 15, DefaultAccountCode = "131", TaxRiskStatus = "Safe" },
+                new Partner { OrgId = orgId, PartnerCode = "KH-SHOPEE", PartnerName = "Công ty TNHH Shopee Việt Nam", TaxCode = "0313456789", PartnerGroup = "Customer", ChannelTag = "Shopee", Phone = "1900-1221", Email = "billing@shopee.vn", Address = "Tầng 17 Saigon Centre, TP.HCM", CreditLimit = 500_000_000m, PaymentTermDays = 15, DefaultAccountCode = "131", TaxRiskStatus = "Safe" },
+                new Partner { OrgId = orgId, PartnerCode = "KH-AUTO-CRETA", PartnerName = "Công ty TNHH Thương mại Minh Phát", TaxCode = "0108765432", PartnerGroup = "Customer", ChannelTag = "Showroom", Phone = "0912345678", Email = "keToan@minhphatauto.vn", Address = "Giải Phóng, Hoàng Mai, Hà Nội", CreditLimit = 1_000_000_000m, PaymentTermDays = 30, DefaultAccountCode = "131", TaxRiskStatus = "Safe" },
+                new Partner { OrgId = orgId, PartnerCode = "KH-LE-HN", PartnerName = "Công ty CP Vận tải Thành Đạt", TaxCode = "0105554443", PartnerGroup = "Customer", ChannelTag = "Local", Phone = "0988776655", Email = "acc@thanhdat.vn", Address = "Cầu Giấy, Hà Nội", CreditLimit = 350_000_000m, PaymentTermDays = 30, DefaultAccountCode = "131", TaxRiskStatus = "Safe" },
+                new Partner { OrgId = orgId, PartnerCode = "NCC-SZ-HUB", PartnerName = "Shenzhen TechLink Electronics Co., Ltd", TaxCode = "FC-SZ-8891", PartnerGroup = "Supplier", ChannelTag = "Import", Phone = "+86-755-8899", Email = "export@techlink.cn", Address = "BaoAn District, Shenzhen, China", CreditLimit = 400_000_000m, PaymentTermDays = 45, DefaultAccountCode = "331", IsForeignContractor = true, TaxRiskStatus = "Safe" },
+                new Partner { OrgId = orgId, PartnerCode = "NCC-HOANGHA", PartnerName = "Công ty CP Phân phối Thiết bị Hoàng Hà", TaxCode = "0102223334", PartnerGroup = "Supplier", ChannelTag = "Local", Phone = "024-3555-8888", Email = "ar@hoangha.vn", Address = "Thanh Xuân, Hà Nội", CreditLimit = 300_000_000m, PaymentTermDays = 30, DefaultAccountCode = "331", TaxRiskStatus = "Safe" },
+                new Partner { OrgId = orgId, PartnerCode = "NCC-META-FCT", PartnerName = "Meta Platforms Ireland Limited (Ads)", TaxCode = "FCT-IE-001", PartnerGroup = "Supplier", ChannelTag = "TikTok", Phone = "+353-1-653", Email = "ads-billing@meta.com", Address = "Dublin 4, Ireland", CreditLimit = 200_000_000m, PaymentTermDays = 15, DefaultAccountCode = "331", IsForeignContractor = true, TaxRiskStatus = "Safe" }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.FiscalPeriods.IgnoreQueryFilters().AnyAsync(f => f.OrgId == orgId))
+        {
+            var curMonthStart = new DateTime(t.Year, t.Month, 1);
+            var curMonthEnd = curMonthStart.AddMonths(1).AddDays(-1);
+            var prevMonthStart = curMonthStart.AddMonths(-1);
+            var prevMonthEnd = curMonthStart.AddDays(-1);
+            var prev2Start = curMonthStart.AddMonths(-2);
+            var prev2End = prevMonthStart.AddDays(-1);
+
+            db.FiscalPeriods.AddRange(
+                new FiscalPeriod
+                {
+                    OrgId = orgId, FiscalYear = prev2Start.Year,
+                    PeriodCode = prev2Start.ToString("yyyy-MM"),
+                    PeriodName = $"Tháng {prev2Start:MM/yyyy}",
+                    PeriodType = "Month", StartDate = prev2Start, EndDate = prev2End,
+                    Status = "HardLocked", GlLocked = true, TaxLocked = true,
+                    ClosedBy = "chief_acc", ClosedAt = prev2End.AddDays(5)
+                },
+                new FiscalPeriod
+                {
+                    OrgId = orgId, FiscalYear = prevMonthStart.Year,
+                    PeriodCode = prevMonthStart.ToString("yyyy-MM"),
+                    PeriodName = $"Tháng {prevMonthStart:MM/yyyy}",
+                    PeriodType = "Month", StartDate = prevMonthStart, EndDate = prevMonthEnd,
+                    Status = "Open", GlLocked = false, TaxLocked = false
+                },
+                new FiscalPeriod
+                {
+                    OrgId = orgId, FiscalYear = curMonthStart.Year,
+                    PeriodCode = curMonthStart.ToString("yyyy-MM"),
+                    PeriodName = $"Tháng {curMonthStart:MM/yyyy}",
+                    PeriodType = "Month", StartDate = curMonthStart, EndDate = curMonthEnd,
+                    Status = "Open", GlLocked = false, TaxLocked = false
+                }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.ArApInvoices.IgnoreQueryFilters().AnyAsync(x => x.OrgId == orgId))
+        {
+            var partners = await db.Partners.IgnoreQueryFilters().Where(p => p.OrgId == orgId).ToListAsync();
+            var pTiktok = partners.FirstOrDefault(p => p.PartnerCode == "KH-TIKTOK");
+            var pShopee = partners.FirstOrDefault(p => p.PartnerCode == "KH-SHOPEE");
+            var pCreta = partners.FirstOrDefault(p => p.PartnerCode == "KH-AUTO-CRETA");
+            var pThanhDat = partners.FirstOrDefault(p => p.PartnerCode == "KH-LE-HN");
+            var pSz = partners.FirstOrDefault(p => p.PartnerCode == "NCC-SZ-HUB");
+            var pHoangHa = partners.FirstOrDefault(p => p.PartnerCode == "NCC-HOANGHA");
+
+            var invs = new List<ArApInvoice>
+            {
+                new()
+                {
+                    OrgId = orgId, InvoiceNo = "HD-TT-2026-001", InvoiceKind = "AR",
+                    PartnerId = pTiktok?.Id ?? 0, PartnerCode = pTiktok?.PartnerCode ?? "KH-TIKTOK",
+                    PartnerName = pTiktok?.PartnerName ?? "TikTok Shop VN", PartnerTaxCode = pTiktok?.TaxCode,
+                    InvoiceDate = t.AddDays(-18), DueDate = t.AddDays(-3),
+                    Subtotal = 140_000_000m, VatRate = 10m, VatAmount = 14_000_000m, TotalAmount = 154_000_000m,
+                    PaidAmount = 154_000_000m, PaymentMethod = "BankTransfer", VatEligible = true,
+                    CostCenterCode = "TTS", Status = "Paid", CqtCode = "CQT-2026-001881", HiloSyncStatus = "CQT_ACCEPTED",
+                    HiloSyncedAt = t.AddDays(-17), Notes = "HĐĐT đối soát ví TikTok Shop"
+                },
+                new()
+                {
+                    OrgId = orgId, InvoiceNo = "HD-SP-2026-002", InvoiceKind = "AR",
+                    PartnerId = pShopee?.Id ?? 0, PartnerCode = pShopee?.PartnerCode ?? "KH-SHOPEE",
+                    PartnerName = pShopee?.PartnerName ?? "Shopee Mall VN", PartnerTaxCode = pShopee?.TaxCode,
+                    InvoiceDate = t.AddDays(-45), DueDate = t.AddDays(-15),
+                    Subtotal = 100_000_000m, VatRate = 10m, VatAmount = 10_000_000m, TotalAmount = 110_000_000m,
+                    PaidAmount = 92_400_000m, PaymentMethod = "BankTransfer", VatEligible = true,
+                    CostCenterCode = "SHOPEE", Status = "PartiallyPaid", CqtCode = "CQT-2026-001892", HiloSyncStatus = "CQT_ACCEPTED",
+                    HiloSyncedAt = t.AddDays(-44), Notes = "Còn phải thu cấn trừ hoàn COD 17.6tr"
+                },
+                new()
+                {
+                    OrgId = orgId, InvoiceNo = "HD-SR-2026-088", InvoiceKind = "AR",
+                    PartnerId = pCreta?.Id ?? 0, PartnerCode = pCreta?.PartnerCode ?? "KH-AUTO-CRETA",
+                    PartnerName = pCreta?.PartnerName ?? "Minh Phát Auto", PartnerTaxCode = pCreta?.TaxCode,
+                    InvoiceDate = t.AddDays(-8), DueDate = t.AddDays(22),
+                    Subtotal = 650_000_000m, VatRate = 10m, VatAmount = 65_000_000m, TotalAmount = 715_000_000m,
+                    PaidAmount = 215_000_000m, PaymentMethod = "BankTransfer", VatEligible = true,
+                    CostCenterCode = "SHOWROOM", Status = "PartiallyPaid", CqtCode = "CQT-2026-002088", HiloSyncStatus = "CQT_ACCEPTED",
+                    HiloSyncedAt = t.AddDays(-8), Notes = "Xe Hyundai Creta — đã đặt cọc 215tr, chờ giải ngân NH 500tr"
+                },
+                new()
+                {
+                    OrgId = orgId, InvoiceNo = "HD-TD-2026-099", InvoiceKind = "AR",
+                    PartnerId = pThanhDat?.Id ?? 0, PartnerCode = pThanhDat?.PartnerCode ?? "KH-LE-HN",
+                    PartnerName = pThanhDat?.PartnerName ?? "Vận tải Thành Đạt", PartnerTaxCode = pThanhDat?.TaxCode,
+                    InvoiceDate = t.AddDays(-105), DueDate = t.AddDays(-75),
+                    Subtotal = 300_000_000m, VatRate = 10m, VatAmount = 30_000_000m, TotalAmount = 330_000_000m,
+                    PaidAmount = 200_000_000m, PaymentMethod = "BankTransfer", VatEligible = true,
+                    CostCenterCode = "HQ", Status = "PartiallyPaid", HiloSyncStatus = "NOT_SENT",
+                    Notes = "Công nợ quá hạn >60 ngày cần đôn đốc thu hồi"
+                },
+                new()
+                {
+                    OrgId = orgId, InvoiceNo = "PN-NK-2026-01", InvoiceKind = "AP",
+                    PartnerId = pSz?.Id ?? 0, PartnerCode = pSz?.PartnerCode ?? "NCC-SZ-HUB",
+                    PartnerName = pSz?.PartnerName ?? "Shenzhen TechLink", PartnerTaxCode = pSz?.TaxCode,
+                    InvoiceDate = t.AddDays(-24), DueDate = t.AddDays(21),
+                    Subtotal = 188_700_000m, VatRate = 10m, VatAmount = 18_870_000m, TotalAmount = 207_570_000m,
+                    PaidAmount = 22_570_000m, PaymentMethod = "BankTransfer", VatEligible = true,
+                    CostCenterCode = "TTS", Status = "PartiallyPaid",
+                    Notes = "Tờ khai nhập khẩu VNACCS — đã nộp thuế NK/VAT 22.57tr, còn nợ NCC 185tr"
+                },
+                new()
+                {
+                    OrgId = orgId, InvoiceNo = "HD-AP-2026-012", InvoiceKind = "AP",
+                    PartnerId = pHoangHa?.Id ?? 0, PartnerCode = pHoangHa?.PartnerCode ?? "NCC-HOANGHA",
+                    PartnerName = pHoangHa?.PartnerName ?? "Hoàng Hà Logistics", PartnerTaxCode = pHoangHa?.TaxCode,
+                    InvoiceDate = t.AddDays(-65), DueDate = t.AddDays(-35),
+                    Subtotal = 200_000_000m, VatRate = 10m, VatAmount = 20_000_000m, TotalAmount = 220_000_000m,
+                    PaidAmount = 0m, PaymentMethod = "BankTransfer", VatEligible = true,
+                    CostCenterCode = "HQ", Status = "Issued",
+                    Notes = "Hóa đơn nhập kho PN-001 quá hạn 31-60 ngày"
+                },
+                new()
+                {
+                    OrgId = orgId, InvoiceNo = "HD-AP-CASH-019", InvoiceKind = "AP",
+                    PartnerId = pHoangHa?.Id ?? 0, PartnerCode = pHoangHa?.PartnerCode ?? "NCC-HOANGHA",
+                    PartnerName = pHoangHa?.PartnerName ?? "Hoàng Hà Logistics", PartnerTaxCode = pHoangHa?.TaxCode,
+                    InvoiceDate = t.AddDays(-5), DueDate = t.AddDays(10),
+                    Subtotal = 6_000_000m, VatRate = 10m, VatAmount = 600_000m, TotalAmount = 6_600_000m,
+                    PaidAmount = 6_600_000m, PaymentMethod = "Cash", VatEligible = false,
+                    CostCenterCode = "HQ", Status = "Paid",
+                    Notes = "Chi tiền mặt >= 5tr — không đủ ĐK khấu trừ VAT 1331 theo Luật 48/2024/QH15"
+                }
+            };
+            db.ArApInvoices.AddRange(invs);
+            await db.SaveChangesAsync();
+
+            var invCreta = invs.First(x => x.InvoiceNo == "HD-SR-2026-088");
+            var invTd = invs.First(x => x.InvoiceNo == "HD-TD-2026-099");
+            db.PaymentAllocations.AddRange(
+                new PaymentAllocation
+                {
+                    OrgId = orgId, AllocationNo = "PT-2026-001", PaymentDate = t.AddDays(-8),
+                    InvoiceId = invCreta.Id, InvoiceNo = invCreta.InvoiceNo, PartnerId = invCreta.PartnerId,
+                    PaymentKind = "Receipt", Amount = 215_000_000m, PaymentMethod = "BankTransfer", BankRef = "VCB-998811",
+                    Notes = "Đặt cọc Hyundai Creta"
+                },
+                new PaymentAllocation
+                {
+                    OrgId = orgId, AllocationNo = "PT-2026-002", PaymentDate = t.AddDays(-5),
+                    InvoiceId = invTd.Id, InvoiceNo = invTd.InvoiceNo, PartnerId = invTd.PartnerId,
+                    PaymentKind = "Receipt", Amount = 200_000_000m, PaymentMethod = "BankTransfer", BankRef = "UNC-001",
+                    Notes = "Thu đợt 1 công nợ Thành Đạt"
+                }
+            );
+            await db.SaveChangesAsync();
+        }
+    }
 
     /// <summary>Seed hệ thống tài khoản chuẩn TT133 cho 1 tổ chức (dùng cả org mặc định lẫn org mới đăng ký).</summary>
     public static async Task SeedChartForOrgAsync(AppDbContext db, Guid orgId)
     {
         if (await db.Accounts.IgnoreQueryFilters().AnyAsync(a => a.OrgId == orgId)) return;
-        Account AO(string code, string name, AccountType type, string? parent = null)
-            => new() { Code = code, Name = name, Type = type, ParentCode = parent, OrgId = orgId };
+        Account AO(string code, string name, AccountType type, string? parent = null, bool reqP = false, bool reqC = false)
+            => new()
+            {
+                Code = code, Name = name, Type = type, ParentCode = parent, OrgId = orgId,
+                Nature = code is "131" or "331" or "333" ? "Both" : (type is AccountType.Asset or AccountType.Expense ? "Debit" : "Credit"),
+                Level = code.Length <= 3 ? 1 : (code.Length == 4 ? 2 : 3),
+                AllowDirectPosting = true, RequirePartner = reqP, RequireCostCenter = reqC, Regime = "TT133", IsActive = true
+            };
         db.Accounts.AddRange(
             AO("111", "Tiền mặt", AccountType.Asset),
             AO("112", "Tiền gửi ngân hàng", AccountType.Asset),
-            AO("131", "Phải thu của khách hàng", AccountType.Asset),
+            AO("131", "Phải thu của khách hàng", AccountType.Asset, reqP: true),
             AO("133", "Thuế GTGT được khấu trừ", AccountType.Asset),
             AO("152", "Nguyên liệu, vật liệu", AccountType.Asset),
             AO("156", "Hàng hóa", AccountType.Asset),
             AO("211", "Tài sản cố định hữu hình", AccountType.Asset),
-            AO("331", "Phải trả cho người bán", AccountType.Liability),
+            AO("331", "Phải trả cho người bán", AccountType.Liability, reqP: true),
             AO("333", "Thuế và các khoản phải nộp Nhà nước", AccountType.Liability),
             AO("3331", "Thuế GTGT phải nộp", AccountType.Liability, "333"),
             AO("334", "Phải trả người lao động", AccountType.Liability),
             AO("411", "Vốn đầu tư của chủ sở hữu", AccountType.Equity),
             AO("421", "Lợi nhuận sau thuế chưa phân phối", AccountType.Equity),
-            AO("511", "Doanh thu bán hàng và cung cấp dịch vụ", AccountType.Revenue),
+            AO("511", "Doanh thu bán hàng và cung cấp dịch vụ", AccountType.Revenue, reqC: true),
             AO("515", "Doanh thu hoạt động tài chính", AccountType.Revenue),
-            AO("632", "Giá vốn hàng bán", AccountType.Expense),
+            AO("632", "Giá vốn hàng bán", AccountType.Expense, reqC: true),
             AO("635", "Chi phí tài chính", AccountType.Expense),
-            AO("642", "Chi phí quản lý kinh doanh", AccountType.Expense),
+            AO("642", "Chi phí quản lý kinh doanh", AccountType.Expense, reqC: true),
             AO("911", "Xác định kết quả kinh doanh", AccountType.Equity)
         );
         await db.SaveChangesAsync();
     }
 
-    /// <summary>DB Postgres cloud cũ: tạo Orgs + thêm cột OrgId nếu thiếu, backfill về org mặc định. Idempotent.</summary>
+    private static async Task MigrateSqliteAutoAsync(AppDbContext db)
+    {
+        if (!db.Database.IsSqlite()) return;
+        var conn = db.Database.GetDbConnection();
+        var wasOpen = conn.State == System.Data.ConnectionState.Open;
+        if (!wasOpen) await conn.OpenAsync();
+        try
+        {
+            var existingTables = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = "SELECT name FROM sqlite_master WHERE type='table'";
+                using var r = await cmd.ExecuteReaderAsync();
+                while (await r.ReadAsync()) existingTables.Add(r.GetString(0));
+            }
+
+            foreach (var et in db.Model.GetEntityTypes())
+            {
+                var tableName = et.GetTableName();
+                if (string.IsNullOrWhiteSpace(tableName)) continue;
+
+                var props = et.GetProperties().ToList();
+                var pkCols = et.FindPrimaryKey()?.Properties.Select(p => p.GetColumnName()).ToHashSet(StringComparer.OrdinalIgnoreCase)
+                    ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                if (!existingTables.Contains(tableName))
+                {
+                    var colDefs = props.Select(p =>
+                    {
+                        var colName = p.GetColumnName();
+                        var t = Nullable.GetUnderlyingType(p.ClrType) ?? p.ClrType;
+                        var isIntPk = pkCols.Count == 1 && pkCols.Contains(colName) && (t == typeof(int) || t == typeof(long));
+                        if (isIntPk) return $"\"{colName}\" INTEGER PRIMARY KEY AUTOINCREMENT";
+                        var sqlType = (t == typeof(int) || t == typeof(long) || t == typeof(bool) || t == typeof(AccountType)) ? "INTEGER"
+                            : (t == typeof(decimal) || t == typeof(double)) ? "TEXT" : "TEXT";
+                        var pkClause = pkCols.Count == 1 && pkCols.Contains(colName) ? " PRIMARY KEY" : "";
+                        var def = (t == typeof(int) || t == typeof(long) || t == typeof(bool) || t == typeof(AccountType)) ? "0" : (t == typeof(decimal) ? "'0'" : "''");
+                        var nullClause = p.IsNullable ? "" : $" NOT NULL DEFAULT {def}";
+                        return $"\"{colName}\" {sqlType}{pkClause}{nullClause}";
+                    });
+                    using var cCmd = conn.CreateCommand();
+                    cCmd.CommandText = $"CREATE TABLE IF NOT EXISTS \"{tableName}\" ({string.Join(", ", colDefs)})";
+                    await cCmd.ExecuteNonQueryAsync();
+                    existingTables.Add(tableName);
+                    continue;
+                }
+
+                var existingCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                using (var pCmd = conn.CreateCommand())
+                {
+                    pCmd.CommandText = $"PRAGMA table_info(\"{tableName}\")";
+                    using var pr = await pCmd.ExecuteReaderAsync();
+                    while (await pr.ReadAsync()) existingCols.Add(pr.GetString(1));
+                }
+
+                foreach (var p in props)
+                {
+                    var colName = p.GetColumnName();
+                    if (existingCols.Contains(colName)) continue;
+                    var t = Nullable.GetUnderlyingType(p.ClrType) ?? p.ClrType;
+                    var sqlType = (t == typeof(int) || t == typeof(long) || t == typeof(bool) || t == typeof(AccountType)) ? "INTEGER" : "TEXT";
+                    var def = (t == typeof(int) || t == typeof(long) || t == typeof(bool) || t == typeof(AccountType)) ? "0"
+                        : (t == typeof(decimal) || t == typeof(double)) ? "'0'" : "''";
+                    var nullPart = p.IsNullable ? "" : $" NOT NULL DEFAULT {def}";
+                    using var aCmd = conn.CreateCommand();
+                    aCmd.CommandText = $"ALTER TABLE \"{tableName}\" ADD COLUMN \"{colName}\" {sqlType}{nullPart}";
+                    await aCmd.ExecuteNonQueryAsync();
+                }
+            }
+        }
+        finally
+        {
+            if (!wasOpen) conn.Close();
+        }
+    }
+
+    /// <summary>DB Postgres cloud cũ: tạo bảng &amp; thêm cột mới một cách idempotent.</summary>
     private static async Task MigratePostgresAsync(AppDbContext db)
     {
         if (!db.Database.IsNpgsql()) return;
-        var def = TenantContext.DefaultOrgId;
-        var sql = new[]
+        var conn = db.Database.GetDbConnection();
+        var wasOpen = conn.State == System.Data.ConnectionState.Open;
+        if (!wasOpen) await conn.OpenAsync();
+        try
         {
-            "CREATE TABLE IF NOT EXISTS miniaccounting.\"Orgs\" (\"Id\" uuid PRIMARY KEY, \"Name\" text NOT NULL DEFAULT '', \"ApiKey\" text NOT NULL DEFAULT '', \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
-            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_Orgs_ApiKey\" ON miniaccounting.\"Orgs\" (\"ApiKey\")",
-            $"ALTER TABLE miniaccounting.\"Accounts\" ADD COLUMN IF NOT EXISTS \"OrgId\" uuid NOT NULL DEFAULT '{def}'",
-            $"ALTER TABLE miniaccounting.\"JournalEntries\" ADD COLUMN IF NOT EXISTS \"OrgId\" uuid NOT NULL DEFAULT '{def}'",
-            $"ALTER TABLE miniaccounting.\"JournalLines\" ADD COLUMN IF NOT EXISTS \"OrgId\" uuid NOT NULL DEFAULT '{def}'",
-            // đổi unique index mã TK từ (Code) sang (OrgId, Code)
-            "DROP INDEX IF EXISTS miniaccounting.\"IX_Accounts_Code\"",
-            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_Accounts_OrgId_Code\" ON miniaccounting.\"Accounts\" (\"OrgId\", \"Code\")",
-        };
-        foreach (var s in sql)
-            try { await db.Database.ExecuteSqlRawAsync(s); } catch (Exception ex) { Serilog.Log.Warning("MigratePostgresAsync skipped step: {Msg}", ex.Message); }
+            await db.Database.ExecuteSqlRawAsync("CREATE SCHEMA IF NOT EXISTS miniaccounting");
+            var existingTables = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = "SELECT table_name FROM information_schema.tables WHERE table_schema = 'miniaccounting'";
+                using var r = await cmd.ExecuteReaderAsync();
+                while (await r.ReadAsync()) existingTables.Add(r.GetString(0));
+            }
+
+            foreach (var et in db.Model.GetEntityTypes())
+            {
+                var tableName = et.GetTableName();
+                if (string.IsNullOrWhiteSpace(tableName)) continue;
+                var props = et.GetProperties().ToList();
+                var pkCols = et.FindPrimaryKey()?.Properties.Select(p => p.GetColumnName()).ToHashSet(StringComparer.OrdinalIgnoreCase)
+                    ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                if (!existingTables.Contains(tableName))
+                {
+                    var colDefs = props.Select(p =>
+                    {
+                        var colName = p.GetColumnName();
+                        var t = Nullable.GetUnderlyingType(p.ClrType) ?? p.ClrType;
+                        var isIntPk = pkCols.Count == 1 && pkCols.Contains(colName) && (t == typeof(int) || t == typeof(long));
+                        if (isIntPk) return $"\"{colName}\" SERIAL PRIMARY KEY";
+                        var sqlType = MapPgType(t);
+                        var pkClause = pkCols.Count == 1 && pkCols.Contains(colName) ? " PRIMARY KEY" : "";
+                        var nullClause = p.IsNullable ? "" : $" NOT NULL DEFAULT {DefaultPgValue(t)}";
+                        return $"\"{colName}\" {sqlType}{pkClause}{nullClause}";
+                    });
+                    using var cCmd = conn.CreateCommand();
+                    cCmd.CommandText = $"CREATE TABLE IF NOT EXISTS miniaccounting.\"{tableName}\" ({string.Join(", ", colDefs)})";
+                    await cCmd.ExecuteNonQueryAsync();
+                    existingTables.Add(tableName);
+                    continue;
+                }
+
+                var existingCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                using (var cCmd = conn.CreateCommand())
+                {
+                    cCmd.CommandText = "SELECT column_name FROM information_schema.columns WHERE table_schema = 'miniaccounting' AND table_name = @t";
+                    var tp = cCmd.CreateParameter(); tp.ParameterName = "@t"; tp.Value = tableName; cCmd.Parameters.Add(tp);
+                    using var cr = await cCmd.ExecuteReaderAsync();
+                    while (await cr.ReadAsync()) existingCols.Add(cr.GetString(0));
+                }
+
+                foreach (var p in props)
+                {
+                    var colName = p.GetColumnName();
+                    if (existingCols.Contains(colName)) continue;
+                    var t = Nullable.GetUnderlyingType(p.ClrType) ?? p.ClrType;
+                    var sqlType = MapPgType(t);
+                    var nullPart = p.IsNullable ? "" : $" NOT NULL DEFAULT {DefaultPgValue(t)}";
+                    using var aCmd = conn.CreateCommand();
+                    aCmd.CommandText = $"ALTER TABLE miniaccounting.\"{tableName}\" ADD COLUMN IF NOT EXISTS \"{colName}\" {sqlType}{nullPart}";
+                    await aCmd.ExecuteNonQueryAsync();
+                }
+            }
+        }
+        catch (Exception ex) { Serilog.Log.Warning("MigratePostgresAsync skipped step: {Msg}", ex.Message); }
+        finally { if (!wasOpen) conn.Close(); }
+    }
+
+    private static string MapPgType(Type t)
+    {
+        if (t == typeof(Guid)) return "uuid";
+        if (t == typeof(int) || t == typeof(AccountType)) return "integer";
+        if (t == typeof(long)) return "bigint";
+        if (t == typeof(bool)) return "boolean";
+        if (t == typeof(decimal)) return "numeric(18,2)";
+        if (t == typeof(DateTime)) return "timestamp";
+        return "text";
+    }
+
+    private static string DefaultPgValue(Type t)
+    {
+        if (t == typeof(Guid)) return $"'{TenantContext.DefaultOrgId}'";
+        if (t == typeof(bool)) return "false";
+        if (t == typeof(int) || t == typeof(long) || t == typeof(decimal) || t == typeof(AccountType)) return "0";
+        if (t == typeof(DateTime)) return "now()";
+        return "''";
     }
 }
