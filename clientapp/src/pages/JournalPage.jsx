@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { api, fmtDate, fmtMoney } from '../api'
 import { Drawer, ENTRY_STATUS_VI, Flash, Icon, Modal, PaginationBar, downloadCsv } from '../components/UiKit'
 
@@ -278,14 +279,28 @@ export function SaleForm({ onClose, onSaved }) {
 }
 
 export function JournalPage({ refreshKey, onOpenEntry, onOpenSale, onOpenNewEntry, onDownload }) {
+  const [searchParams, setSearchParams] = useSearchParams()
   const [paged, setPaged] = useState({ items: [], total: 0, page: 1, pageSize: 15 })
   const [q, setQ] = useState('')
-  const [status, setStatus] = useState('')
+  const [status, setStatus] = useState(searchParams.get('status') || '')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(15)
   const [err, setErr] = useState('')
+
+  useEffect(() => {
+    const s = searchParams.get('status') || ''
+    setStatus(s)
+    setPage(1)
+  }, [searchParams])
+
+  const pickStatus = (nextStatus) => {
+    setStatus(nextStatus)
+    setPage(1)
+    if (nextStatus) setSearchParams({ status: nextStatus })
+    else setSearchParams({})
+  }
 
   const load = () => {
     api.entriesPaged({ from, to, status, search: q, page, pageSize })
@@ -312,6 +327,19 @@ export function JournalPage({ refreshKey, onOpenEntry, onOpenSale, onOpenNewEntr
       {err && <div style={{ padding: '12px 20px 0' }}><Flash msg={{ ok: false, text: err }} /></div>}
 
       <div style={{ padding: '12px 20px' }}>
+        <div className="tabs" style={{ marginBottom: 10 }}>
+          {[
+            { k: '', label: 'Tất cả chứng từ' },
+            { k: 'Draft', label: '1. Nháp (Draft)' },
+            { k: 'PendingApproval', label: '2. Chờ Kế toán trưởng duyệt' },
+            { k: 'Posted', label: '3. Đã ghi Sổ cái (Posted)' },
+            { k: 'Reversed', label: '4. Đã đảo điều chỉnh' }
+          ].map(t => (
+            <button key={t.k || 'all'} type="button" className={`tab-btn ${status === t.k ? 'active' : ''}`} onClick={() => pickStatus(t.k)}>
+              {t.label}
+            </button>
+          ))}
+        </div>
         <div className="filter-bar" style={{ marginBottom: 0 }}>
           <div className="f-item" style={{ flex: 2 }}>
             <label>Tìm số BT / Diễn giải / Chứng từ</label>
@@ -319,7 +347,7 @@ export function JournalPage({ refreshKey, onOpenEntry, onOpenSale, onOpenNewEntr
           </div>
           <div className="f-item">
             <label>Trạng thái chứng từ</label>
-            <select value={status} onChange={e => { setStatus(e.target.value); setPage(1) }}>
+            <select value={status} onChange={e => pickStatus(e.target.value)}>
               <option value="">— Tất cả —</option>
               <option value="Draft">Nháp (Draft)</option>
               <option value="PendingApproval">Chờ duyệt (PendingApproval)</option>

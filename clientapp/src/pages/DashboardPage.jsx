@@ -1,11 +1,14 @@
-import React, { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import React, { useEffect, useMemo, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { api, fmtDate, fmtMoney } from '../api'
 import { ENTRY_STATUS_VI, Icon } from '../components/UiKit'
+import { VinaWorkflowMap } from '../vinacore-ui/components/VinaWorkflowMap'
 
 export function DashboardPage({ onOpenEntry, onOpenSale, onOpenNewEntry, onDownload, onOpenXml }) {
+  const nav = useNavigate()
   const [d, setD] = useState(null)
   const [org, setOrg] = useState(null)
+  const [wf, setWf] = useState(null)
   const [entries, setEntries] = useState([])
   const [agingAr, setAgingAr] = useState(null)
   const [vat, setVat] = useState(null)
@@ -15,11 +18,91 @@ export function DashboardPage({ onOpenEntry, onOpenSale, onOpenNewEntry, onDownl
     Promise.all([
       api.dashboard().then(r => setD(r.data)),
       api.org().then(r => setOrg(r.data)),
+      api.workflowSummary().then(r => setWf(r.data)).catch(() => null),
       api.entries().then(r => setEntries((r.data || []).slice(0, 6))),
       api.aging({ kind: 'AR' }).then(r => setAgingAr(r.data)),
       api.vatWorksheet().then(r => setVat(r.data))
     ]).catch(e => setErr(e?.message || 'Không thể tải dữ liệu bảng điều khiển.'))
   }, [])
+
+  const workflowSteps = useMemo(() => {
+    const pendingApprove = (wf?.pendingApprovalCount || 0) + (wf?.draftEntriesCount || 0)
+    const pendingHilo = wf?.pendingHiloCount || 0
+    return [
+      {
+        id: 'b1', stepNo: 1, phase: 'input',
+        title: 'Hệ thống Tài khoản, Kỳ KT & Đối tác',
+        subtitle: `Thiết lập CoA ${org?.accountingRegime || 'TT133'}, danh mục 131/331 & kỳ mở sổ.`,
+        role: 'Kế toán',
+        count: wf ? wf.accountsCount : '—',
+        countLabel: 'TK hoạt động',
+        to: '/masters/accounts'
+      },
+      {
+        id: 'b2', stepNo: 2, phase: 'input',
+        title: 'Hạch toán Doanh thu, Chi phí & Quỹ',
+        subtitle: 'Ghi nhận bút toán Nợ/Có, Sổ Quỹ S07/TGNH S08 & Bank Feed 112.',
+        role: 'Kế toán',
+        count: wf ? wf.totalEntriesCount : (d?.entries ?? '—'),
+        countLabel: 'bút toán',
+        pendingCount: wf?.bankFeedUnmatchedCount > 0 ? wf.bankFeedUnmatchedCount : undefined,
+        status: wf?.bankFeedUnmatchedCount > 0 ? 'warn' : undefined,
+        to: '/journal'
+      },
+      {
+        id: 'b3', stepNo: 3, phase: 'process',
+        title: 'Khấu hao TSCĐ TT45 & Phân bổ',
+        subtitle: 'Trích khấu hao TSCĐ 211/213, CCDC 242 tự động Nợ 641/642 Có 214.',
+        role: 'Kế toán',
+        count: wf ? wf.activeAssetsCount : '—',
+        countLabel: 'tài sản',
+        to: '/assets/fixed-assets'
+      },
+      {
+        id: 'b4', stepNo: 4, phase: 'approve',
+        title: 'Kiểm duyệt Chứng từ Maker-Checker',
+        subtitle: 'Kế toán trưởng soát xét Draft/PendingApproval trước khi ghi Sổ cái.',
+        role: 'Kế toán trưởng',
+        count: pendingApprove,
+        countLabel: pendingApprove > 0 ? 'chờ duyệt' : 'đã duyệt',
+        pendingCount: pendingApprove,
+        status: pendingApprove > 0 ? 'warn' : 'ok',
+        to: '/journal?status=PendingApproval'
+      },
+      {
+        id: 'b5', stepNo: 5, phase: 'finance',
+        title: 'Hóa đơn TT78/Hilo & Tờ khai 01/GTGT',
+        subtitle: 'Phát hành XML TT78, kiểm tra TM ≥5tr & khấu trừ 1331/33311.',
+        role: 'Thuế',
+        count: wf ? wf.issuedArCount : '—',
+        countLabel: pendingHilo > 0 ? `(${pendingHilo} chờ CQT)` : 'HĐ CQT',
+        pendingCount: pendingHilo,
+        status: pendingHilo > 0 ? 'warn' : 'ok',
+        to: '/vat?tab=decl'
+      },
+      {
+        id: 'b6', stepNo: 6, phase: 'approve',
+        title: 'Khóa sổ Kỳ & Kết chuyển Tự động',
+        subtitle: 'Rà soát Checklist 9 bước, Soft/Hard-Lock & kết chuyển 911 → 421.',
+        role: 'Kế toán trưởng',
+        count: wf ? wf.openPeriodsCount : '—',
+        countLabel: 'kỳ mở',
+        pendingCount: wf?.openPeriodsCount > 0 ? wf.openPeriodsCount : undefined,
+        status: wf?.openPeriodsCount > 0 ? 'warn' : 'ok',
+        to: '/masters/periods?tab=periods'
+      },
+      {
+        id: 'b7', stepNo: 7, phase: 'done',
+        title: 'BCTC B01/B02/B03-DN & Sổ cái',
+        subtitle: 'Xuất Cân đối phát sinh 6 cột, B01/B02/B03-DN & kiểm tra Nợ = Có.',
+        role: 'Giám đốc TC',
+        count: wf?.isTrialBalanced === false ? 'Lệch' : '100%',
+        countLabel: wf?.isTrialBalanced === false ? 'kiểm tra' : 'cân đối',
+        status: wf?.isTrialBalanced === false ? 'danger' : 'ok',
+        to: '/reports'
+      }
+    ]
+  }, [wf, org, d])
 
   if (err) return <div className="flash err">{err}</div>
   if (!d) return <div className="card"><p className="muted">Đang tải số liệu tài chính...</p></div>
@@ -35,6 +118,14 @@ export function DashboardPage({ onOpenEntry, onOpenSale, onOpenNewEntry, onDownl
 
   return (
     <>
+      <VinaWorkflowMap
+        title={`Chu trình Khóa sổ Kế toán 7 Bước (${org?.accountingRegime || 'TT133'} / TT200)`}
+        subtitle="Theo dõi tiến độ từ Thiết lập CoA → Hạch toán → Khấu hao TT45 → Duyệt Maker-Checker → Thuế TT78 → Khóa kỳ → BCTC CFO."
+        steps={workflowSteps}
+        activeStepId={wf?.pendingApprovalCount > 0 ? 'b4' : 'b7'}
+        onSelectStep={(step) => step?.to && nav(step.to)}
+      />
+
       <div className="kpi-grid">
         <div className="kpi">
           <div className="kpi-top"><span className="kpi-label">Doanh thu thuần</span><span className="kpi-icon"><Icon.Chart /></span></div>
@@ -102,6 +193,38 @@ export function DashboardPage({ onOpenEntry, onOpenSale, onOpenNewEntry, onDownl
             <button type="button" className="btn ghost sm" onClick={() => onDownload(() => api.exportReportsPdf())}><Icon.Download /> PDF BCTC (.pdf)</button>
             <button type="button" className="btn sm" onClick={onOpenXml}><Icon.Xml /> XML TT78 / Hilo</button>
           </div>
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="card-header">
+          <div>
+            <h2 className="card-title">Bảng Theo dõi Sẵn sàng Khóa sổ Kỳ (Close Readiness Checklist)</h2>
+            <div className="muted">Bấm vào từng hạng mục để xử lý ngay trước khi thực hiện Khóa cứng kỳ kế toán &amp; lập BCTC</div>
+          </div>
+          <Link to="/masters/periods?tab=periods" className="btn ghost sm">Mở Checklist 9 bước →</Link>
+        </div>
+        <div className="kpi-grid" style={{ marginBottom: 0 }}>
+          <Link to="/journal?status=PendingApproval" className="kpi" style={{ textDecoration: 'none', color: 'inherit' }}>
+            <div className="kpi-top"><span className="kpi-label">Chứng từ chờ duyệt</span><span className={`badge ${(wf?.pendingApprovalCount || 0) + (wf?.draftEntriesCount || 0) > 0 ? 'warning' : 'success'}`}>B4</span></div>
+            <div className="kpi-val">{(wf?.pendingApprovalCount || 0) + (wf?.draftEntriesCount || 0)}</div>
+            <div className="kpi-sub"><span>{wf?.draftEntriesCount || 0} Nháp · {wf?.pendingApprovalCount || 0} Chờ KTT</span><span className="delta-warn">Duyệt →</span></div>
+          </Link>
+          <Link to="/treasury/cash-bank" className="kpi" style={{ textDecoration: 'none', color: 'inherit' }}>
+            <div className="kpi-top"><span className="kpi-label">Sao kê 112 chưa khớp</span><span className={`badge ${(wf?.bankFeedUnmatchedCount || 0) > 0 ? 'warning' : 'success'}`}>B2</span></div>
+            <div className="kpi-val">{wf?.bankFeedUnmatchedCount ?? 0}</div>
+            <div className="kpi-sub"><span>Đối chiếu S08 Bank Feed</span><span className="badge info">Khớp NH →</span></div>
+          </Link>
+          <Link to="/assets/fixed-assets" className="kpi" style={{ textDecoration: 'none', color: 'inherit' }}>
+            <div className="kpi-top"><span className="kpi-label">TSCĐ 211 / Kỳ KH TT45</span><span className="badge primary">B3</span></div>
+            <div className="kpi-val">{wf?.activeAssetsCount ?? 0} / {wf?.depreciationRunsCount ?? 0}</div>
+            <div className="kpi-sub"><span>Tài sản / Kỳ đã trích KH</span><span className="badge primary">TT45 →</span></div>
+          </Link>
+          <Link to="/vat?tab=decl" className="kpi" style={{ textDecoration: 'none', color: 'inherit' }}>
+            <div className="kpi-top"><span className="kpi-label">HĐ TT78 chờ CQT / 01-GTGT</span><span className={`badge ${(wf?.pendingHiloCount || 0) > 0 ? 'warning' : 'success'}`}>B5</span></div>
+            <div className="kpi-val">{wf?.pendingHiloCount ?? 0} / {wf?.taxDeclCount ?? 0}</div>
+            <div className="kpi-sub"><span>Chờ CQT / Tờ khai đã lập</span><span className="badge success">Thuế →</span></div>
+          </Link>
         </div>
       </div>
 

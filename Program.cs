@@ -35,12 +35,13 @@ builder.Services.AddVinaCorePlatform(opts =>
 {
     opts.ConnectionString = DbUtil.IsPostgres(conn) ? DbUtil.ToNpgsql(conn) : conn;
     opts.SystemCode = "MiniAccounting";
+    opts.GeminiModel = Environment.GetEnvironmentVariable("GEMINI_MODEL") ?? VinaGeminiOpenAiClient.DefaultGeminiModel;
     opts.ResolveActor = AccountingCopilotHelper.ResolveActor;
     opts.Persona = new VinaCopilotPersona(
         BotName: "AccountingCopilot",
         SystemCode: "MiniAccounting",
         RoleTitle: "Kế toán tổng hợp, Kế toán trưởng & Admin",
-        WelcomeMessage: "Xin chào! Tôi là AccountingCopilot — trợ lý AI Kế toán Tổng hợp TT133/TT200. Tôi có thể kiểm tra số dư TK 111/112/131/331/511, tổng hợp KPI B02-DN/VAT, rà soát checklist khóa sổ 9 bước hoặc lập bút toán nháp (qua Thẻ Xác Nhận).",
+        WelcomeMessage: "Xin chào! Tôi là AccountingCopilot (Gemini 3.5 Flash AI) — trợ lý Kế toán Tổng hợp TT133/TT200 theo luồng khóa sổ 7 bước. Tôi có thể kiểm tra số dư TK 111/112/131/331/511, tổng hợp KPI B02-DN/VAT, rà soát checklist khóa sổ 9 bước hoặc lập bút toán nháp (qua Thẻ Xác Nhận).",
         SuggestedPrompts:
         [
             "Kiểm tra số dư tài khoản 111 112 131 331 511",
@@ -48,7 +49,7 @@ builder.Services.AddVinaCorePlatform(opts =>
             "Kiểm tra checklist khóa sổ kỳ kế toán 9 bước",
             "Lập bút toán nháp Nợ TK 642 Có TK 111 số tiền 3 triệu"
         ],
-        SystemInstruction: "Bạn là AccountingCopilot — trợ lý AI nghiệp vụ Kế toán Tổng hợp & Kế toán trưởng (MiniAccounting). Luôn đối chiếu số liệu từ Bảng cân đối phát sinh, B02-DN, VAT và yêu cầu Thẻ Xác Nhận trước khi ghi bút toán nháp.");
+        SystemInstruction: "Bạn là AccountingCopilot — trợ lý AI nghiệp vụ Kế toán Tổng hợp & Kế toán trưởng (MiniAccounting) vận hành trên mô hình Gemini 3.5 Flash. Luôn đối chiếu số liệu từ Bảng cân đối phát sinh, B02-DN, VAT và yêu cầu Thẻ Xác Nhận trước khi ghi bút toán nháp.");
 });
 builder.Services.AddFleetObs();
 builder.Services.AddControllers();

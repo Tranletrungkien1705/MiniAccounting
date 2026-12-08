@@ -54,6 +54,7 @@ export const api = {
   org: () => req('/org'),
   updateRegime: (b) => req('/org/regime', { method: 'PUT', body: b }),
   dashboard: () => req('/dashboard'),
+  workflowSummary: () => req('/workflow-summary'),
 
   // Chart of Accounts CRUD
   accounts: () => req('/accounts'),

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { api, fmtDate, fmtMoney } from '../api'
 import { ACC_TYPE_VI, Flash, Icon, Modal, PaginationBar, paginateClient } from '../components/UiKit'
 
@@ -399,9 +400,15 @@ export function CostCentersPage({ onDownload }) {
 }
 
 export function FiscalPeriodsPage({ onDownload }) {
+  const [searchParams, setSearchParams] = useSearchParams()
   const [paged, setPaged] = useState({ items: [], total: 0, page: 1, pageSize: 15 })
   const [audits, setAudits] = useState([])
-  const [tab, setTab] = useState('periods')
+  const [tab, setTab] = useState(searchParams.get('tab') || 'periods')
+
+  useEffect(() => {
+    const t = searchParams.get('tab')
+    if (t && ['periods', 'audit'].includes(t)) setTab(t)
+  }, [searchParams])
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(15)
   const [checklist, setChecklist] = useState(null)

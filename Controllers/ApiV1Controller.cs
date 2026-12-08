@@ -68,6 +68,10 @@ public class ApiV1Controller : ControllerBase
         return Ok(dto);
     }
 
+    [HttpGet("workflow-summary")]
+    public async Task<IActionResult> WorkflowSummary()
+        => Ok(await acc.GetWorkflowSummaryAsync());
+
     // ==================== Chart of Accounts (TT133/TT200/TT88) ====================
 
     [HttpGet("accounts")]

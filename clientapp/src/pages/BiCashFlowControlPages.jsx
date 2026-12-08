@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { api, fmtDate, fmtMoney } from '../api'
 import { Flash, Icon, Modal, PaginationBar, paginateClient } from '../components/UiKit'
 
@@ -178,8 +179,14 @@ export function CostCenterBudgetPage({ onDownload }) {
 }
 
 export function ControlTowerPage({ onDownload }) {
-  const [tab, setTab] = useState('tower') // tower | taxes | items | opening | templates
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [tab, setTab] = useState(searchParams.get('tab') || 'tower') // tower | taxes | items | opening | templates
   const [tower, setTower] = useState(null)
+
+  useEffect(() => {
+    const t = searchParams.get('tab')
+    if (t && ['tower', 'taxes', 'items', 'opening', 'templates'].includes(t)) setTab(t)
+  }, [searchParams])
   const [taxCodes, setTaxCodes] = useState({ items: [], total: 0, page: 1, pageSize: 15 })
   const [items, setItems] = useState({ items: [], total: 0, page: 1, pageSize: 15 })
   const [openings, setOpenings] = useState({ items: [], total: 0, page: 1, pageSize: 15 })
@@ -233,11 +240,11 @@ export function ControlTowerPage({ onDownload }) {
         </div>
 
         <div className="tabs">
-          <button type="button" className={`tab-btn ${tab === 'tower' ? 'active' : ''}`} onClick={() => setTab('tower')}>Control Tower &amp; Webhook</button>
-          <button type="button" className={`tab-btn ${tab === 'taxes' ? 'active' : ''}`} onClick={() => { setTab('taxes'); setPage(1) }}>Thuế suất ({taxCodes.total})</button>
-          <button type="button" className={`tab-btn ${tab === 'items' ? 'active' : ''}`} onClick={() => { setTab('items'); setPage(1) }}>Hàng hóa SKU ({items.total})</button>
-          <button type="button" className={`tab-btn ${tab === 'opening' ? 'active' : ''}`} onClick={() => { setTab('opening'); setPage(1) }}>Số dư Đầu kỳ ({openings.total})</button>
-          <button type="button" className={`tab-btn ${tab === 'templates' ? 'active' : ''}`} onClick={() => { setTab('templates'); setPage(1) }}>Mẫu Định khoản ({templates.total})</button>
+          <button type="button" className={`tab-btn ${tab === 'tower' ? 'active' : ''}`} onClick={() => { setTab('tower'); setSearchParams({}) }}>Control Tower &amp; Webhook</button>
+          <button type="button" className={`tab-btn ${tab === 'taxes' ? 'active' : ''}`} onClick={() => { setTab('taxes'); setPage(1); setSearchParams({ tab: 'taxes' }) }}>Thuế suất ({taxCodes.total})</button>
+          <button type="button" className={`tab-btn ${tab === 'items' ? 'active' : ''}`} onClick={() => { setTab('items'); setPage(1); setSearchParams({ tab: 'items' }) }}>Hàng hóa SKU ({items.total})</button>
+          <button type="button" className={`tab-btn ${tab === 'opening' ? 'active' : ''}`} onClick={() => { setTab('opening'); setPage(1); setSearchParams({ tab: 'opening' }) }}>Số dư Đầu kỳ ({openings.total})</button>
+          <button type="button" className={`tab-btn ${tab === 'templates' ? 'active' : ''}`} onClick={() => { setTab('templates'); setPage(1); setSearchParams({ tab: 'templates' }) }}>Mẫu Định khoản ({templates.total})</button>
         </div>
 
         <Flash msg={msg} onClose={() => setMsg(null)} />

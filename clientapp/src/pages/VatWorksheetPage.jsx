@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { api, fmtDate, fmtMoney } from '../api'
 import { Flash, Icon, PaginationBar, paginateClient } from '../components/UiKit'
 
 export function VatWorksheetPage({ onOpenXml, onDownload }) {
+  const [searchParams, setSearchParams] = useSearchParams()
   const [ws, setWs] = useState(null)
   const [decls, setDecls] = useState([])
-  const [tab, setTab] = useState('out') // out | in | decl
+  const [tab, setTab] = useState(searchParams.get('tab') || 'out') // out | in | decl
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [periodCode, setPeriodCode] = useState(new Date().toISOString().slice(0, 7))
@@ -14,6 +16,17 @@ export function VatWorksheetPage({ onOpenXml, onDownload }) {
   const [pageSize, setPageSize] = useState(15)
   const [msg, setMsg] = useState(null)
   const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    const t = searchParams.get('tab')
+    if (t && ['out', 'in', 'decl'].includes(t)) setTab(t)
+  }, [searchParams])
+
+  const switchTab = (next) => {
+    setTab(next)
+    setPage(1)
+    setSearchParams(next === 'out' ? {} : { tab: next })
+  }
 
   const load = () => {
     api.vatWorksheet({ from, to }).then(r => setWs(r.data)).catch(e => setMsg({ ok: false, text: e.message }))
@@ -89,9 +102,16 @@ export function VatWorksheetPage({ onOpenXml, onDownload }) {
       )}
 
       <div className="tabs">
-        <button type="button" className={`tab-btn ${tab === 'out' ? 'active' : ''}`} onClick={() => { setTab('out'); setPage(1) }}>Bảng kê Bán ra 3331 ({ws?.outputLines?.length || 0})</button>
-        <button type="button" className={`tab-btn ${tab === 'in' ? 'active' : ''}`} onClick={() => { setTab('in'); setPage(1) }}>Bảng kê Mua vào 1331 ({ws?.inputLines?.length || 0})</button>
-        <button type="button" className={`tab-btn ${tab === 'decl' ? 'active' : ''}`} onClick={() => setTab('decl')}>Tờ khai 01/GTGT &amp; TT78 ({decls.length})</button>
+        <button type="button" className={`tab-btn ${tab === 'out' ? 'active' : ''}`} onClick={() => switchTab('out')}>Bảng kê Bán ra 3331 ({ws?.outputLines?.length || 0})</button>
+        <button type="button" className={`tab-btn ${tab === 'in' ? 'active' : ''}`} onClick={() => switchTab('in')}>Bảng kê Mua vào 1331 ({ws?.inputLines?.length || 0})</button>
+        <button type="button" className={`tab-btn ${tab === 'decl' ? 'active' : ''}`} onClick={() => switchTab('decl')}>Tờ khai 01/GTGT &amp; TT78 ({decls.length})</button>
+      </div>
+
+      <div className="flash ok" style={{ marginBottom: 14, background: '#f8fafc', borderColor: '#dbe4f0', color: '#334155' }}>
+        <span>
+          <strong>Công thức Khấu trừ 01/GTGT:</strong> Đầu ra <strong>[35]</strong> ({fmtMoney(ws?.outputVatGl || 0)}) − Đầu vào đủ ĐK <strong>[25]</strong> ({fmtMoney(ws?.inputVatGl || 0)}) ⇒{' '}
+          {ws?.vatPayable > 0 ? <>Thuế phải nộp <strong>[40] = {fmtMoney(ws.vatPayable)}</strong></> : <>Khấu trừ chuyển kỳ sau <strong>[43] = {fmtMoney(ws?.vatCarriedForward || 0)}</strong></>}. Hóa đơn mua ≥ 5.000.000đ thanh toán tiền mặt tự động loại khỏi [25].
+        </span>
       </div>
 
       {tab === 'decl' ? (

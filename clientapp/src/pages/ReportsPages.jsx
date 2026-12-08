@@ -146,6 +146,16 @@ export function FinancialReportsPage({ onSelectAccount, onDownload }) {
 
       <Flash msg={msg} onClose={() => setMsg(null)} />
 
+      {inc && bs && (
+        <div className="flash ok" style={{ marginBottom: 14, background: '#f0f9ff', borderColor: '#bae6fd', color: '#0f172a' }}>
+          <span>
+            <strong>Phương trình Kiểm toán:</strong>{' '}
+            Tài sản <strong>{fmtMoney(bs.totalAssets)}</strong> {bs.totalAssets === bs.totalLiab + bs.totalEquity ? '=' : '≠'} Nguồn vốn <strong>{fmtMoney(bs.totalLiab + bs.totalEquity)}</strong>{' '}
+            · Kết chuyển B02-DN (511/515/711 − 521/632/641/642/635/811/8211 → TK 911 → TK 421): LN sau thuế <strong>{fmtMoney(inc.netProfit)}</strong>. Bấm vào từng dòng tài khoản để soi Sổ cái.
+          </span>
+        </div>
+      )}
+
       <div className="two-col">
         {inc && (
           <div className="table-wrap">

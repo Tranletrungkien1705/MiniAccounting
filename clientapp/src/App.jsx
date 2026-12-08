@@ -15,50 +15,58 @@ import { CashFlowPage, ControlTowerPage, CostCenterBudgetPage } from './pages/Bi
 
 const MODULES = [
   {
-    key: 'overview', label: 'Tổng quan', to: '/', icon: Icon.Home,
+    key: 'setup', label: '1. Đầu vào & Danh mục', to: '/', icon: Icon.Home,
     items: [
-      { label: 'Bảng điều khiển', to: '/' },
-      { label: 'Control Tower & Inbox', to: '/control-tower' }
+      { label: 'Bảng điều khiển & Luồng 7 Bước', to: '/' },
+      { label: 'Hệ thống Tài khoản (CoA)', to: '/masters/accounts' },
+      { label: 'Đối tác Công nợ (131/331)', to: '/masters/partners' },
+      { label: 'Trung tâm Chi phí & Kênh', to: '/masters/cost-centers' },
+      { label: 'SKU, Thuế & Mẫu Định khoản', to: '/control-tower?tab=items' }
     ]
   },
   {
-    key: 'journal', label: 'Kế toán & BCTC', to: '/journal', icon: Icon.Journal,
+    key: 'posting', label: '2. Hạch toán & TSCĐ', to: '/journal', icon: Icon.Journal,
     items: [
-      { label: 'Sổ Nhật ký & Phê duyệt', to: '/journal' },
-      { label: 'Cân đối phát sinh 6 cột', to: '/trial' },
-      { label: 'B02-DN & B01-DN', to: '/reports' },
-      { label: 'Lưu chuyển Tiền tệ B03-DN', to: '/reports/cash-flow' },
+      { label: 'Sổ Nhật ký Chung', to: '/journal' },
+      { label: 'Sổ Quỹ S07 & TGNH S08', to: '/treasury/cash-bank' },
+      { label: 'TSCĐ 211 & Khấu hao TT45', to: '/assets/fixed-assets' },
+      { label: 'Công nợ AR/AP & Hóa đơn', to: '/ar-ap' },
+      { label: 'Ngoại tệ & Đánh giá TK 413', to: '/fx/revaluation' },
       { label: 'Ghi bút toán mới', action: 'newEntry' },
       { label: 'Ghi doanh thu bán hàng', action: 'newSale' }
     ]
   },
   {
-    key: 'treasury', label: 'Quỹ & TSCĐ', to: '/treasury/cash-bank', icon: Icon.Ledger,
+    key: 'control', label: '3. Duyệt, Thuế & Khóa sổ', to: '/vat', icon: Icon.List,
     items: [
-      { label: 'Sổ Quỹ S07 & TGNH S08', to: '/treasury/cash-bank' },
-      { label: 'TSCĐ 211 & Khấu hao TT45', to: '/assets/fixed-assets' },
-      { label: 'Ngoại tệ & Đánh giá TK 413', to: '/fx/revaluation' }
-    ]
-  },
-  {
-    key: 'arap', label: 'Công nợ & Thuế', to: '/ar-ap', icon: Icon.List,
-    items: [
-      { label: 'Công nợ AR/AP & Tuổi nợ', to: '/ar-ap' },
+      { label: 'Duyệt Chứng từ Maker-Checker', to: '/journal?status=PendingApproval' },
       { label: 'VAT (1331/3331) & 01/GTGT', to: '/vat' },
-      { label: 'Hóa đơn XML TT78 / Hilo', action: 'openXml' }
+      { label: 'Hóa đơn XML TT78 / Hilo', action: 'openXml' },
+      { label: 'Khóa sổ Kỳ & Checklist 9B', to: '/masters/periods' },
+      { label: 'Control Tower Đối soát GL', to: '/control-tower' }
     ]
   },
   {
-    key: 'masters', label: 'Danh mục & BI', to: '/bi/cost-centers', icon: Icon.Chart,
+    key: 'reports', label: '4. BCTC & Phân tích CFO', to: '/reports', icon: Icon.Chart,
     items: [
-      { label: 'Budget vs Actuals & Kênh', to: '/bi/cost-centers' },
-      { label: 'Hệ thống Tài khoản (CoA)', to: '/masters/accounts' },
-      { label: 'Đối tác Công nợ (131/331)', to: '/masters/partners' },
-      { label: 'Trung tâm Chi phí & Kênh', to: '/masters/cost-centers' },
-      { label: 'Kỳ kế toán & Khóa sổ (9B)', to: '/masters/periods' }
+      { label: 'Cân đối phát sinh 6 cột', to: '/trial' },
+      { label: 'BCTC B02-DN & B01-DN', to: '/reports' },
+      { label: 'Lưu chuyển Tiền tệ B03-DN', to: '/reports/cash-flow' },
+      { label: 'Budget vs Actuals & P&L Kênh', to: '/bi/cost-centers' }
     ]
   }
 ]
+
+function isSubLinkActive(to, loc) {
+  const [targetPath, targetQs] = to.split('?')
+  if (targetQs) {
+    return loc.pathname === targetPath && loc.search === `?${targetQs}`
+  }
+  if (targetPath === '/') return loc.pathname === '/'
+  if (targetPath === '/journal') return loc.pathname === '/journal' && !loc.search.includes('status=PendingApproval')
+  if (targetPath === '/control-tower') return loc.pathname === '/control-tower' && !loc.search.includes('tab=items')
+  return loc.pathname === targetPath
+}
 
 function CommandPalette({ open, onClose, onPickAccount, onNav, onAction }) {
   const [q, setQ] = useState('')
@@ -130,12 +138,11 @@ function ShellLayout({
 
   const currentMod = useMemo(() => {
     const p = loc.pathname.toLowerCase()
-    if (p.startsWith('/masters') || p.startsWith('/accounts') || p.startsWith('/bi')) return MODULES[4]
-    if (p.startsWith('/ar-ap') || p.startsWith('/vat')) return MODULES[3]
-    if (p.startsWith('/treasury') || p.startsWith('/assets') || p.startsWith('/fx')) return MODULES[2]
-    if (p.startsWith('/journal') || p.startsWith('/trial') || p.startsWith('/reports')) return MODULES[1]
+    if (p.startsWith('/trial') || p.startsWith('/reports') || p.startsWith('/bi')) return MODULES[3]
+    if (p.startsWith('/vat') || p.startsWith('/masters/periods') || (p.startsWith('/control-tower') && !loc.search.includes('tab=items')) || (p.startsWith('/journal') && loc.search.includes('PendingApproval'))) return MODULES[2]
+    if (p.startsWith('/journal') || p.startsWith('/treasury') || p.startsWith('/assets') || p.startsWith('/fx') || p.startsWith('/ar-ap')) return MODULES[1]
     return MODULES[0]
-  }, [loc.pathname])
+  }, [loc.pathname, loc.search])
 
   const pageMeta = useMemo(() => {
     const p = loc.pathname.toLowerCase()
@@ -261,8 +268,7 @@ function ShellLayout({
                     <NavLink
                       key={it.to}
                       to={it.to}
-                      end={it.to === '/' || it.to === '/reports'}
-                      className={({ isActive }) => `vc-sublink ${isActive ? 'active' : ''}`}
+                      className={() => `vc-sublink ${isSubLinkActive(it.to, loc) ? 'active' : ''}`}
                     >
                       <m.icon /> <span>{it.label}</span>
                     </NavLink>
@@ -545,13 +551,14 @@ export default function App() {
       <VinaCopilotDrawer
         botName="AccountingCopilot"
         roleLabel="Kế toán tổng hợp & Kế toán trưởng"
+        providerLabel="Gemini 3.5 Flash"
         suggestedPrompts={[
           'Kiểm tra số dư tài khoản 111 112 131 331 511',
           'Tổng hợp KPI tài chính B02-DN và thuế GTGT',
           'Kiểm tra checklist khóa sổ kỳ kế toán 9 bước',
           'Lập bút toán nháp Nợ TK 642 Có TK 111 số tiền 3 triệu'
         ]}
-        welcomeMessage="Xin chào! Tôi là AccountingCopilot — trợ lý AI Kế toán Tổng hợp TT133/TT200. Tôi có thể kiểm tra số dư TK, tổng hợp B02-DN/VAT, kiểm tra checklist khóa sổ 9 bước hoặc lập bút toán nháp (qua Thẻ Xác Nhận)."
+        welcomeMessage="Xin chào! Tôi là AccountingCopilot (Gemini 3.5 Flash AI) — trợ lý Kế toán Tổng hợp TT133/TT200 theo chu trình khóa sổ 7 bước. Tôi có thể kiểm tra số dư TK, tổng hợp B02-DN/VAT, kiểm tra checklist khóa sổ 9 bước hoặc lập bút toán nháp (qua Thẻ Xác Nhận)."
         onActionConfirmed={() => setRefreshKey(k => k + 1)}
       />
     </>

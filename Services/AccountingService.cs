@@ -119,6 +119,24 @@ public record VatWorksheet(
 public record PeriodChecklistItem(string Code, string Title, bool Passed, string Detail);
 public record PeriodChecklistResult(int PeriodId, string PeriodCode, string Status, int PassedCount, int TotalCount, List<PeriodChecklistItem> Checks);
 
+public record WorkflowSummaryDto(
+    int AccountsCount,
+    int PartnersCount,
+    int OpenPeriodsCount,
+    int SoftLockedPeriodsCount,
+    int HardLockedPeriodsCount,
+    int TotalEntriesCount,
+    int PostedEntriesCount,
+    int DraftEntriesCount,
+    int PendingApprovalCount,
+    int BankFeedUnmatchedCount,
+    int ActiveAssetsCount,
+    int DepreciationRunsCount,
+    int PendingHiloCount,
+    int IssuedArCount,
+    int TaxDeclCount,
+    bool IsTrialBalanced);
+
 public interface IAccountingService
 {
     Task<Org?> GetCurrentOrgAsync();
@@ -182,6 +200,7 @@ public interface IAccountingService
     Task<VatWorksheet> GetVatWorksheetAsync(DateTime? from = null, DateTime? to = null);
     Task<JournalEntry> PostVatDeductionAsync(DateTime? from, DateTime? to, string actor);
 
+    Task<WorkflowSummaryDto> GetWorkflowSummaryAsync();
     Task<List<AuditLog>> GetAuditLogsAsync(int take = 50);
 }
 
@@ -1397,6 +1416,39 @@ public class AccountingService(AppDbContext db) : IAccountingService
             $"Khấu trừ VAT {ws.NetDeductibleVat:N0}đ ({outCode} / {inCode})");
         await db.SaveChangesAsync();
         return entry;
+    }
+
+    public async Task<WorkflowSummaryDto> GetWorkflowSummaryAsync()
+    {
+        var accountsCount = await db.Accounts.CountAsync(a => a.IsActive);
+        var partnersCount = await db.Partners.CountAsync();
+        var periods = await db.FiscalPeriods.ToListAsync();
+        var openPeriods = periods.Count(p => string.Equals(p.Status, "Open", StringComparison.OrdinalIgnoreCase));
+        var softLocked = periods.Count(p => string.Equals(p.Status, "SoftLocked", StringComparison.OrdinalIgnoreCase));
+        var hardLocked = periods.Count(p => string.Equals(p.Status, "HardLocked", StringComparison.OrdinalIgnoreCase));
+
+        var entries = await db.JournalEntries.ToListAsync();
+        var postedCount = entries.Count(e => string.IsNullOrEmpty(e.Status) || e.Status == "Posted");
+        var draftCount = entries.Count(e => e.Status == "Draft");
+        var pendingApprovalCount = entries.Count(e => e.Status == "PendingApproval");
+
+        var bankUnmatched = await db.BankStatementLines.CountAsync(b => b.MatchStatus == "Unmatched");
+        var activeAssets = await db.FixedAssets.CountAsync(a => a.Status == "InUse");
+        var depRuns = await db.DepreciationRuns.CountAsync();
+
+        var arInvoices = await db.ArApInvoices.Where(i => i.InvoiceKind == "AR").ToListAsync();
+        var issuedArCount = arInvoices.Count(i => i.Status != "Draft" && i.Status != "Cancelled");
+        var pendingHiloCount = arInvoices.Count(i => i.HiloSyncStatus != "CQT_ACCEPTED" && i.Status != "Cancelled");
+        var taxDeclCount = await db.TaxDeclarations.CountAsync();
+
+        var trial = await TrialBalanceAsync();
+        var isBalanced = trial.Sum(r => r.Debit) == trial.Sum(r => r.Credit)
+                      && trial.Sum(r => r.ClosingDebit) == trial.Sum(r => r.ClosingCredit);
+
+        return new WorkflowSummaryDto(
+            accountsCount, partnersCount, openPeriods, softLocked, hardLocked,
+            entries.Count, postedCount, draftCount, pendingApprovalCount,
+            bankUnmatched, activeAssets, depRuns, pendingHiloCount, issuedArCount, taxDeclCount, isBalanced);
     }
 
     public Task<List<AuditLog>> GetAuditLogsAsync(int take = 50) =>
