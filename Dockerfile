@@ -1,5 +1,5 @@
 # MiniAccounting — phần mềm kế toán kép (.NET 8, EF/SQLite/PostgreSQL). Build-from-source cho cloud 24/7.
-FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 COPY *.csproj ./
 COPY Platform/VinaCore.Core/VinaCore.Core.csproj ./Platform/VinaCore.Core/
