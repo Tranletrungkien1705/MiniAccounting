@@ -132,10 +132,20 @@ function ShellLayout({
   const nav = useNavigate()
   const { exportConfig, setExportConfig } = useVinaPageExportContext()
   const [sidebarFilter, setSidebarFilter] = useState('')
-  const [collapsed, setCollapsed] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [sessionModalOpen, setSessionModalOpen] = useState(false)
   const [exportBusy, setExportBusy] = useState('')
+
+  const activeGroupKey = useMemo(() => {
+    const hit = MODULES.find(m => m.items.some(it => it.to && isSubLinkActive(it.to, loc)))
+    return hit ? hit.key : MODULES[0].key
+  }, [loc.pathname, loc.search])
+  const [openGroups, setOpenGroups] = useState(() => ({ [activeGroupKey]: true }))
+
+  useEffect(() => {
+    setOpenGroups(prev => (prev[activeGroupKey] ? prev : { ...prev, [activeGroupKey]: true }))
+  }, [activeGroupKey])
 
   useEffect(() => {
     setMobileNavOpen(false)
@@ -204,6 +214,15 @@ function ShellLayout({
         >
           ☰
         </button>
+        <button
+          type="button"
+          className="vc-top-btn acc-collapse-toggle"
+          aria-label="Thu gọn / Mở rộng thanh bên"
+          title="Thu gọn / Mở rộng thanh bên"
+          onClick={() => setSidebarCollapsed(v => !v)}
+        >
+          {sidebarCollapsed ? '☰' : '⇄'}
+        </button>
         <div className="vc-brand" onClick={() => { nav('/'); setMobileNavOpen(false) }}>
           <div className="vc-brand-mark"><Icon.Ledger /></div>
           <div>
@@ -219,27 +238,6 @@ function ShellLayout({
         </div>
 
         <div className="vc-top-right">
-          <button
-            type="button"
-            className="vc-top-btn export"
-            disabled={!!exportBusy || !exportConfig?.onExportExcel}
-            onClick={() => handleScreenExport('xlsx')}
-            title={`Xuất Excel (.xlsx) · ${exportConfig?.title || pageMeta.title}`}
-          >
-            <Icon.Download /> {exportBusy === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}
-          </button>
-          <button
-            type="button"
-            className="vc-top-btn export"
-            disabled={!!exportBusy || !exportConfig?.onExportPdf}
-            onClick={() => handleScreenExport('pdf')}
-            title={`In / Tải PDF · ${exportConfig?.title || pageMeta.title}`}
-          >
-            <Icon.Download /> {exportBusy === 'pdf' ? 'Đang tạo...' : 'In / Tải PDF'}
-          </button>
-          <button type="button" className="vc-top-btn" onClick={() => onOpenXml(0)}>
-            <Icon.Xml /> XML TT78 / Hilo
-          </button>
           <button type="button" className="vc-top-btn" onClick={onOpenCmd}>
             <Icon.Search /> <span className="vc-kbd">Ctrl+K</span>
           </button>
@@ -269,13 +267,10 @@ function ShellLayout({
       ) : null}
 
       <div className="vc-body">
-        <aside className={`vc-sidebar ${collapsed ? 'collapsed' : ''} ${mobileNavOpen ? 'mobile-open' : ''}`}>
+        <aside className={`vc-sidebar ${sidebarCollapsed ? 'collapsed' : ''} ${mobileNavOpen ? 'mobile-open' : ''}`}>
           <div className="vc-sidebar-head">
             <span className="vc-sidebar-title">Phân hệ &amp; Danh mục</span>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <button type="button" className="vc-collapse-btn" onClick={() => setCollapsed(c => !c)} title="Thu gọn / Mở rộng">
-                <Icon.Menu />
-              </button>
               <button
                 type="button"
                 className="vc-sidebar-close acc-mobile-close"
@@ -290,10 +285,20 @@ function ShellLayout({
             <input placeholder="Lọc nhanh menu Master..." value={sidebarFilter} onChange={e => setSidebarFilter(e.target.value)} />
           </div>
           <nav className="vc-subnav">
-            {filteredModules.map(m => (
+            {filteredModules.map(m => {
+              const isOpen = sidebarFilter.trim() ? true : !!openGroups[m.key]
+              return (
               <div key={m.key} style={{ marginBottom: 10 }}>
-                <div className="vc-sidebar-title" style={{ padding: '6px 10px 3px', fontSize: 10.5, color: 'var(--text-muted)' }}>{m.label}</div>
-                {m.items.map((it, i) => (
+                <button
+                  type="button"
+                  className="vc-group-btn"
+                  aria-expanded={isOpen}
+                  onClick={() => setOpenGroups(prev => ({ ...prev, [m.key]: !prev[m.key] }))}
+                >
+                  <span>{m.label}</span>
+                  <span aria-hidden="true">{isOpen ? '▾' : '▸'}</span>
+                </button>
+                {isOpen && m.items.map((it, i) => (
                   it.action ? (
                     <button
                       type="button"
@@ -320,7 +325,8 @@ function ShellLayout({
                   )
                 ))}
               </div>
-            ))}
+              )
+            })}
           </nav>
           <div className="vc-sidebar-foot">
             <a href={ssoPortalUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--brand)', fontWeight: 600, textDecoration: 'none' }}>
@@ -344,6 +350,16 @@ function ShellLayout({
             <div className="row">
               {cacheHdr && <span className={`badge ${cacheHdr === 'HIT' ? 'success' : 'secondary'}`}>Cache: {cacheHdr}</span>}
               <span className="badge primary">{org?.accountingRegime || 'TT133'}</span>
+              {exportConfig?.onExportExcel ? (
+                <button type="button" className="btn ghost sm" disabled={!!exportBusy} onClick={() => handleScreenExport('xlsx')}>
+                  <Icon.Download /> {exportBusy === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}
+                </button>
+              ) : null}
+              {exportConfig?.onExportPdf ? (
+                <button type="button" className="btn ghost sm" disabled={!!exportBusy} onClick={() => handleScreenExport('pdf')}>
+                  <Icon.Download /> {exportBusy === 'pdf' ? 'Đang tạo...' : 'In / Tải PDF'}
+                </button>
+              ) : null}
               <button type="button" className="btn ghost sm" onClick={onOpenSale}>+ Ghi doanh thu</button>
               <button type="button" className="btn sm" onClick={onOpenNewEntry}><Icon.Plus /> Định khoản mới</button>
             </div>
@@ -413,6 +429,7 @@ function AppInner() {
   const [cacheHdr, setCacheHdr] = useState(null)
   const [globalMsg, setGlobalMsg] = useState(null)
   const [refreshKey, setRefreshKey] = useState(0)
+  const [ssoError, setSsoError] = useState(() => new URLSearchParams(window.location.search).get('sso_error') || '')
   const [session, setSession] = useState({
     authenticated: false,
     checked: false,
@@ -474,13 +491,17 @@ function AppInner() {
     const params = new URLSearchParams(window.location.search)
     const ssoErr = params.get('sso_error')
     if (ssoErr) {
-      setGlobalMsg({ ok: false, text: `Đăng nhập tập trung MiniSSO chưa hoàn tất (${ssoErr}). Vui lòng thử lại.` })
+      setSsoError(ssoErr)
       params.delete('sso_error')
       const clean = `${window.location.pathname}${params.toString() ? `?${params}` : ''}`
       window.history.replaceState({}, '', clean)
     }
     fetchSession()
   }, [fetchSession])
+
+  useEffect(() => {
+    if (session.checked && !session.authenticated && !ssoError) startSsoLogin()
+  }, [session.checked, session.authenticated, ssoError, startSsoLogin])
 
   const handleSaveConsent = async (e) => {
     e.preventDefault()
@@ -543,6 +564,27 @@ function AppInner() {
     setShowNewSale(false)
     setGlobalMsg({ ok: true, text })
     setRefreshKey(k => k + 1)
+  }
+
+  const fullPage = { minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#0f172a', color: '#e2e8f0', padding: 20 }
+  if (!session.checked || (!session.authenticated && !ssoError)) {
+    return (
+      <div style={fullPage}>
+        <div style={{ textAlign: 'center', fontSize: 15, fontWeight: 600 }}>Đang đồng bộ phiên đăng nhập tập trung MiniSSO...</div>
+      </div>
+    )
+  }
+  if (!session.authenticated) {
+    return (
+      <div style={fullPage}>
+        <div style={{ background: '#fff', color: '#0f172a', borderRadius: 14, padding: '28px 32px', maxWidth: 420, width: '100%', textAlign: 'center', display: 'grid', gap: 14 }}>
+          <h2 style={{ margin: 0, fontSize: 18 }}>MiniAccounting</h2>
+          <div className="muted">Đăng nhập tập trung MiniSSO chưa hoàn tất ({ssoError}). Vui lòng thử lại.</div>
+          <button type="button" className="btn" onClick={startSsoLogin}>Đăng nhập tập trung qua MiniSSO</button>
+          <a href={session?.ssoRegisterUrl || 'https://minisso.onrender.com/register'} style={{ color: 'var(--brand)', fontWeight: 600 }}>Đăng ký tài khoản mới</a>
+        </div>
+      </div>
+    )
   }
 
   return (
