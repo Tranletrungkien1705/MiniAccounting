@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api, fmtDate, fmtMoney } from '../api'
 import { Flash, Icon, Modal, PaginationBar, paginateClient } from '../components/UiKit'
+import { useVinaPageExport } from '../vinacore-ui/components/VinaPageExportContext'
 
 export function CashFlowPage({ onDownload }) {
   const [cf, setCf] = useState(null)
@@ -13,7 +14,29 @@ export function CashFlowPage({ onDownload }) {
   const load = () => api.cashFlow({ from, to }).then(r => setCf(r.data)).catch(e => setMsg({ ok: false, text: e.message }))
   useEffect(() => { load() }, [from, to])
 
+  useVinaPageExport({
+    title: 'Báo cáo Lãi lỗ (P&L) Đa kênh & Ngân sách vs Thực chi',
+    onExportExcel: () => api.exportChannelPnlXlsx({ from, to }),
+    onExportPdf: () => api.exportChannelPnlPdf({ from, to })
+  }, [from, to])
+
   const maxBar = Math.max(1, ...(cf?.forecast13Weeks || []).flatMap(w => [w.expectedInflow, w.expectedOutflow, Math.max(0, w.closingCash)]))
+
+  const exportForecast = (kind) => api.exportCurrentTable(
+    kind,
+    'Dự báo Dòng tiền 13 Tuần',
+    ['Tuần', 'Từ ngày', 'Đến ngày', 'Tồn đầu tuần', 'Thu AR dự kiến', 'Chi AP & Lương', 'Tồn quỹ cuối tuần'],
+    (cf?.forecast13Weeks || []).map(w => [
+      w.weekLabel, fmtDate(w.startDate), fmtDate(w.endDate), Number(w.openingCash || 0), Number(w.expectedInflow || 0), Number(w.expectedOutflow || 0), Number(w.closingCash || 0)
+    ]),
+    'du-bao-dong-tien-13-tuan'
+  )
+
+  useVinaPageExport({
+    title: tab === 'forecast13' ? 'Dự báo Dòng tiền 13 Tuần' : 'Báo cáo Lưu chuyển Tiền tệ (B03-DN)',
+    onExportExcel: () => (tab === 'forecast13' ? exportForecast('xlsx') : api.exportCashFlowXlsx({ from, to })),
+    onExportPdf: () => (tab === 'forecast13' ? exportForecast('pdf') : api.exportCashFlowPdf({ from, to }))
+  }, [tab, from, to, cf])
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -31,10 +54,6 @@ export function CashFlowPage({ onDownload }) {
           <div>
             <h2 className="card-title">Báo cáo Lưu chuyển Tiền tệ (B03-DN) &amp; Dự báo Dòng tiền 13 Tuần</h2>
             <div className="muted">Phương pháp Trực tiếp (CFO / CFI / CFF) tự đối chiếu khớp B01-DN + Chu kỳ chuyển đổi tiền mặt CCC = DIO + DSO − DPO</div>
-          </div>
-          <div className="row">
-            <button type="button" className="btn ghost sm" onClick={() => onDownload(() => api.exportCashFlowXlsx({ from, to }))}><Icon.Download /> Xuất Excel (.xlsx)</button>
-            <button type="button" className="btn ghost sm" onClick={() => onDownload(() => api.exportCashFlowPdf({ from, to }))}><Icon.Download /> In / Tải PDF</button>
           </div>
         </div>
 
@@ -114,6 +133,12 @@ export function CostCenterBudgetPage({ onDownload }) {
   const load = () => api.costCenterBudgetBi({ from, to }).then(r => setBi(r.data)).catch(e => setMsg({ ok: false, text: e.message }))
   useEffect(() => { load() }, [from, to])
 
+  useVinaPageExport({
+    title: 'Báo cáo Lãi lỗ (P&L) Đa kênh & Ngân sách vs Thực chi',
+    onExportExcel: () => api.exportChannelPnlXlsx({ from, to }),
+    onExportPdf: () => api.exportChannelPnlPdf({ from, to })
+  }, [from, to])
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       {bi && (
@@ -130,10 +155,6 @@ export function CostCenterBudgetPage({ onDownload }) {
           <div>
             <h2 className="card-title">Báo cáo Lãi lỗ (P&amp;L) Đa chiều &amp; Ngân sách vs Thực chi (Budget vs Actuals)</h2>
             <div className="muted">Đối chiếu hiệu quả từng kênh TikTok Shop, Shopee Mall, Showroom Ô tô, Xưởng RO &amp; Trụ sở HQ</div>
-          </div>
-          <div className="row">
-            <button type="button" className="btn ghost sm" onClick={() => onDownload(() => api.exportChannelPnlXlsx({ from, to }))}><Icon.Download /> Xuất Excel (.xlsx)</button>
-            <button type="button" className="btn ghost sm" onClick={() => onDownload(() => api.exportChannelPnlPdf({ from, to }))}><Icon.Download /> In / Tải PDF</button>
           </div>
         </div>
 
@@ -205,6 +226,58 @@ export function ControlTowerPage({ onDownload }) {
   }
   useEffect(() => { load() }, [page, pageSize])
 
+  const exportControlTowerTab = (kind) => {
+    if (tab === 'taxes') {
+      return api.exportCurrentTable(
+        kind,
+        'Danh mục Mã Thuế suất GTGT & TNDN',
+        ['Mã thuế', 'Tên chính sách thuế', 'Loại', 'Thuế suất %', 'TK Đầu vào / Đầu ra', 'Ngưỡng không TM'],
+        (taxCodes.items || []).map(t => [t.taxCode, t.taxName, t.taxType, t.ratePercent, `${t.inputAccountCode}/${t.outputAccountCode}`, Number(t.requireNonCashOverAmount || 0)]),
+        'danh-muc-ma-thue'
+      )
+    }
+    if (tab === 'items') {
+      return api.exportCurrentTable(
+        kind,
+        'Danh mục Hàng hóa Vật tư SKU',
+        ['SKU', 'Tên hàng hóa', 'Loại', 'PP Tính giá', 'TK Kho/DT/GV', 'Tồn kho', 'Giá vốn chuẩn'],
+        (items.items || []).map(it => [it.sku, it.itemName, it.itemType, it.costingMethod, `${it.inventoryAccount}/${it.revenueAccount}/${it.cogsAccount}`, `${it.stockQty} ${it.unit}`, Number(it.standardCost || 0)]),
+        'danh-muc-hang-hoa-sku'
+      )
+    }
+    if (tab === 'opening') {
+      return api.exportCurrentTable(
+        kind,
+        'Bảng Số dư Đầu kỳ Tài khoản',
+        ['Năm', 'Mã TK', 'Tên tài khoản', 'Dư Nợ đầu kỳ', 'Dư Có đầu kỳ', 'Trạng thái'],
+        (openings.items || []).map(o => [o.fiscalYear, o.accountCode, o.accountName, Number(o.debitVnd || 0), Number(o.creditVnd || 0), o.isLocked ? 'Đã chốt' : 'Nháp']),
+        'so-du-dau-ky'
+      )
+    }
+    if (tab === 'templates') {
+      return api.exportCurrentTable(
+        kind,
+        'Mẫu Định khoản Tự động',
+        ['Mã mẫu', 'Tên nghiệp vụ', 'App nguồn', 'TK Nợ', 'TK Có', 'TK Thuế', 'Chế độ'],
+        (templates.items || []).map(t => [t.templateCode, t.templateName, t.sourceApp, t.debitAccount, t.creditAccount, t.taxAccount || '—', t.autoPostMode]),
+        'mau-dinh-khoan-tu-dong'
+      )
+    }
+    return api.exportCurrentTable(
+      kind,
+      'Control Tower Đối soát Sổ cái GL & Sub-ledger',
+      ['Mã kiểm soát', 'Phạm vi đối soát', 'Số dư Sổ cái (GL)', 'Phân hệ / TT78', 'Chênh lệch', 'Trạng thái', 'Diễn giải'],
+      (tower?.checks || []).map(c => [c.code, c.title, Number(c.glBalance || 0), Number(c.subLedgerBalance || 0), Number(c.variance || 0), c.status, c.detail]),
+      'control-tower-doi-soat-gl'
+    )
+  }
+
+  useVinaPageExport({
+    title: tab === 'taxes' ? 'Danh mục Mã Thuế suất' : tab === 'items' ? 'Danh mục Hàng hóa SKU' : tab === 'opening' ? 'Số dư Đầu kỳ' : tab === 'templates' ? 'Mẫu Định khoản Tự động' : 'Control Tower Đối soát GL',
+    onExportExcel: () => exportControlTowerTab('xlsx'),
+    onExportPdf: () => exportControlTowerTab('pdf')
+  }, [tab, tower, taxCodes.items, items.items, openings.items, templates.items])
+
   const testWebhook = async () => {
     try {
       const evtId = `EVT-SIM-${Date.now()}`
@@ -233,8 +306,6 @@ export function ControlTowerPage({ onDownload }) {
             <div className="muted">Giám sát GL ↔ Sub-ledger (131/331/112/TT78), Hàng chờ Webhook Liên app, Thuế suất, Vật tư &amp; Số dư Đầu kỳ</div>
           </div>
           <div className="row">
-            <button type="button" className="btn ghost sm" onClick={() => onDownload(() => api.exportLedgerXlsx())}><Icon.Download /> Xuất Excel (.xlsx)</button>
-            <button type="button" className="btn ghost sm" onClick={() => onDownload(() => api.exportReportsPdf())}><Icon.Download /> In / Tải PDF</button>
             <button type="button" className="btn sm" onClick={testWebhook}>+ Nhận Webhook Liên app</button>
           </div>
         </div>

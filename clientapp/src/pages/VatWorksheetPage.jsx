@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api, fmtDate, fmtMoney } from '../api'
 import { Flash, Icon, PaginationBar, paginateClient } from '../components/UiKit'
+import { useVinaPageExport } from '../vinacore-ui/components/VinaPageExportContext'
 
 export function VatWorksheetPage({ onOpenXml, onDownload }) {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -64,6 +65,34 @@ export function VatWorksheetPage({ onOpenXml, onDownload }) {
   const lines = tab === 'out' ? (ws?.outputLines || []) : (ws?.inputLines || [])
   const { slice, total, safePage } = paginateClient(lines, page, pageSize)
 
+  const exportVatTab = (kind) => {
+    const title = tab === 'out' ? 'Bảng kê Hóa đơn Bán ra GTGT (TK 33311)' : 'Bảng kê Hóa đơn Mua vào GTGT (TK 1331)'
+    const fileBase = tab === 'out' ? 'bang-ke-vat-ban-ra-3331' : 'bang-ke-vat-mua-vao-1331'
+    return api.exportCurrentTable(
+      kind,
+      title,
+      ['Số HĐ', 'Ngày HĐ', 'Đối tác', 'MST', 'Tiền hàng', 'Thuế suất %', 'Tiền thuế VAT', 'PTTT', 'Điều kiện khấu trừ'],
+      lines.map(x => [
+        x.invoiceNo,
+        fmtDate(x.invoiceDate),
+        x.partnerName,
+        x.partnerTaxCode || '—',
+        Number(x.subtotal || 0),
+        x.vatRate,
+        Number(x.vatAmount || 0),
+        x.paymentMethod,
+        x.vatEligible ? 'Đủ ĐK' : 'Loại khấu trừ'
+      ]),
+      fileBase
+    )
+  }
+
+  useVinaPageExport({
+    title: tab === 'decl' ? 'Tờ khai Thuế 01/GTGT & Hóa đơn TT78' : (tab === 'out' ? 'Bảng kê Hóa đơn Bán ra (3331)' : 'Bảng kê Hóa đơn Mua vào (1331)'),
+    onExportExcel: () => (tab === 'decl' ? api.exportTax01GtgtXlsx({ from, to }) : exportVatTab('xlsx')),
+    onExportPdf: () => (tab === 'decl' ? api.exportTax01GtgtPdf({ from, to }) : exportVatTab('pdf'))
+  }, [tab, from, to, lines])
+
   return (
     <div className="card">
       <div className="card-header">
@@ -72,8 +101,6 @@ export function VatWorksheetPage({ onOpenXml, onDownload }) {
           <div className="muted">Tự động kiểm tra ngưỡng không tiền mặt 5 triệu (Luật 48/2024), kết chuyển khấu trừ &amp; kết xuất Tờ khai 01/GTGT</div>
         </div>
         <div className="row">
-          <button type="button" className="btn ghost sm" onClick={() => onDownload(() => tab === 'decl' ? api.exportTax01GtgtXlsx({ from, to }) : api.exportVatXlsx({ from, to }))}><Icon.Download /> Xuất Excel (.xlsx)</button>
-          <button type="button" className="btn ghost sm" onClick={() => onDownload(() => tab === 'decl' ? api.exportTax01GtgtPdf({ from, to }) : api.exportVatPdf({ from, to }))}><Icon.Download /> In / Tải PDF</button>
           <button type="button" className="btn ghost sm" onClick={() => onOpenXml(0)}><Icon.Xml /> XML TT78 / Hilo</button>
           <button type="button" className="btn sm" disabled={busy || !ws || ws.netDeductibleVat <= 0} onClick={postDeduction}>
             {busy ? 'Đang kết chuyển...' : 'Kết chuyển VAT (33311/1331)'}

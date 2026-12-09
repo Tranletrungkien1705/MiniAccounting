@@ -3,9 +3,15 @@ import { Link, useNavigate } from 'react-router-dom'
 import { api, fmtDate, fmtMoney } from '../api'
 import { ENTRY_STATUS_VI, Icon } from '../components/UiKit'
 import { VinaWorkflowMap } from '../vinacore-ui/components/VinaWorkflowMap'
+import { useVinaPageExport } from '../vinacore-ui/components/VinaPageExportContext'
 
 export function DashboardPage({ onOpenEntry, onOpenSale, onOpenNewEntry, onDownload, onOpenXml }) {
   const nav = useNavigate()
+  useVinaPageExport({
+    title: 'Tổng quan Tài chính & Sổ cái Doanh nghiệp',
+    onExportExcel: () => api.exportLedgerXlsx(),
+    onExportPdf: () => api.exportReportsPdf()
+  }, [])
   const [d, setD] = useState(null)
   const [org, setOrg] = useState(null)
   const [wf, setWf] = useState(null)
@@ -189,8 +195,6 @@ export function DashboardPage({ onOpenEntry, onOpenSale, onOpenNewEntry, onDownl
             <div className="dl-item"><span className="k">Cân đối Nợ = Có</span><span className="v" style={{ color: 'var(--ok)' }}>An toàn 100%</span></div>
           </div>
           <div className="row" style={{ marginTop: 10 }}>
-            <button type="button" className="btn ghost sm" onClick={() => onDownload(() => api.exportLedgerXlsx())}><Icon.Download /> Excel Sổ cái (.xlsx)</button>
-            <button type="button" className="btn ghost sm" onClick={() => onDownload(() => api.exportReportsPdf())}><Icon.Download /> PDF BCTC (.pdf)</button>
             <button type="button" className="btn sm" onClick={onOpenXml}><Icon.Xml /> XML TT78 / Hilo</button>
           </div>
         </div>

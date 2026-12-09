@@ -789,6 +789,24 @@ public class ApiV1Controller : ControllerBase
     public async Task<IActionResult> ExportTax01GtgtPdf([FromQuery] DateTime? from, [FromQuery] DateTime? to)
         => File(await export.BuildTax01GtgtPdfAsync(from, to), "application/pdf", "to-khai-01-gtgt-tt78.pdf");
 
+    [HttpPost("export/table.xlsx")]
+    public IActionResult ExportTableXlsx([FromBody] ExportTableRequest req)
+    {
+        if (req.Columns is null || req.Columns.Count == 0)
+            return BadRequest(new { error = "Cần danh sách Columns." });
+        var fname = string.IsNullOrWhiteSpace(req.FileName) ? "du-lieu-ke-toan.xlsx" : (req.FileName.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase) ? req.FileName : req.FileName + ".xlsx");
+        return File(export.ExportTableExcel(req), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fname);
+    }
+
+    [HttpPost("export/table.pdf")]
+    public IActionResult ExportTablePdf([FromBody] ExportTableRequest req)
+    {
+        if (req.Columns is null || req.Columns.Count == 0)
+            return BadRequest(new { error = "Cần danh sách Columns." });
+        var fname = string.IsNullOrWhiteSpace(req.FileName) ? "du-lieu-ke-toan.pdf" : (req.FileName.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ? req.FileName : req.FileName + ".pdf");
+        return File(export.ExportTablePdf(req), "application/pdf", fname);
+    }
+
     [HttpGet("opening-balances")]
     public async Task<IActionResult> ListOpeningBalances([FromQuery] int? year, [FromQuery] string? search, [FromQuery] int page = 1, [FromQuery] int pageSize = 15)
         => Ok(await Ent.QueryOpeningBalancesAsync(year, search, page, pageSize));

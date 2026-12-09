@@ -98,10 +98,7 @@ public sealed class LowMemPdfWriter : IDisposable
             if (_fontResolverInitialized) return;
             try
             {
-                if (GlobalFontSettings.FontResolver is null)
-                {
-                    GlobalFontSettings.FontResolver = new SystemTrueTypeFontResolver();
-                }
+                GlobalFontSettings.FontResolver = new SystemTrueTypeFontResolver();
             }
             catch (InvalidOperationException)
             {

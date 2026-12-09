@@ -14,8 +14,14 @@ async function req(path, opts = {}) {
   return { data, cache: res.headers.get('X-Cache') }
 }
 
-async function downloadBlob(path, fallbackFilename) {
-  const res = await fetch(base + path, { method: 'GET', credentials: 'same-origin' })
+async function downloadBlob(path, fallbackFilename, opts = {}) {
+  const headers = opts.body !== undefined ? { 'Content-Type': 'application/json' } : {}
+  const res = await fetch(base + path, {
+    method: opts.method || 'GET',
+    credentials: 'same-origin',
+    headers,
+    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined
+  })
   if (!res.ok) {
     let errMsg = `Lỗi tải tệp (${res.status})`
     try {
@@ -184,7 +190,22 @@ export const api = {
   exportFxXlsx: (p) => downloadBlob(`/export/fx.xlsx${qs(p)}`, 'danh-gia-ty-gia-tk413.xlsx'),
   exportFxPdf: (p) => downloadBlob(`/export/fx.pdf${qs(p)}`, 'danh-gia-ty-gia-tk413.pdf'),
   exportTax01GtgtXlsx: (p) => downloadBlob(`/export/tax-01gtgt.xlsx${qs(p)}`, 'to-khai-01-gtgt-tt78.xlsx'),
-  exportTax01GtgtPdf: (p) => downloadBlob(`/export/tax-01gtgt.pdf${qs(p)}`, 'to-khai-01-gtgt-tt78.pdf')
+  exportTax01GtgtPdf: (p) => downloadBlob(`/export/tax-01gtgt.pdf${qs(p)}`, 'to-khai-01-gtgt-tt78.pdf'),
+  exportCurrentTable: (kind, title, columns, rows, customFileBase) => {
+    const ext = kind === 'xlsx' ? 'xlsx' : 'pdf'
+    const slug = (customFileBase || title || 'du-lieu-ke-toan')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/(^-|-$)/g, '')
+    const fileName = `${slug || 'du-lieu-ke-toan'}.${ext}`
+    return downloadBlob(`/export/table.${ext}`, fileName, {
+      method: 'POST',
+      body: { title, sheetName: slug || 'DuLieuKeToan', fileName, columns, rows }
+    })
+  }
 }
 
 export const fmtMoney = (n) => (Number(n ?? 0)).toLocaleString('vi-VN') + 'đ'

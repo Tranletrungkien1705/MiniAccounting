@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api, fmtDate, fmtMoney } from '../api'
 import { Drawer, ENTRY_STATUS_VI, Flash, Icon, Modal, PaginationBar, downloadCsv } from '../components/UiKit'
+import { useVinaPageExport } from '../vinacore-ui/components/VinaPageExportContext'
 
 export function EntryDrawer({ id, onClose, onSelectAccount, onDownload, onChanged }) {
   const [e, setE] = useState(null)
@@ -309,6 +310,32 @@ export function JournalPage({ refreshKey, onOpenEntry, onOpenSale, onOpenNewEntr
   }
   useEffect(() => { load() }, [refreshKey, page, pageSize, status, from, to])
 
+  const exportJournal = async (kind) => {
+    const r = await api.entriesPaged({ from, to, status, search: q, page: 1, pageSize: 500 })
+    const rows = (r.data?.items || []).map(e => [
+      e.entryNo,
+      fmtDate(e.date),
+      ENTRY_STATUS_VI[e.status]?.text || e.status || 'Đã ghi sổ',
+      e.description,
+      e.refNo || '—',
+      e.lines,
+      Number(e.totalDebit || 0)
+    ])
+    return api.exportCurrentTable(
+      kind,
+      'Sổ Nhật ký chung & Chứng từ Kế toán',
+      ['Số BT', 'Ngày HT', 'Trạng thái', 'Diễn giải nghiệp vụ', 'Chứng từ gốc', 'Số dòng', 'Phát sinh Nợ/Có'],
+      rows,
+      'so-nhat-ky-chung'
+    )
+  }
+
+  useVinaPageExport({
+    title: 'Sổ Nhật ký chung & Chứng từ Kế toán',
+    onExportExcel: () => exportJournal('xlsx'),
+    onExportPdf: () => exportJournal('pdf')
+  }, [from, to, status, q])
+
   return (
     <div className="card" style={{ padding: 0 }}>
       <div className="card-header" style={{ padding: '16px 20px 12px', marginBottom: 0 }}>
@@ -317,8 +344,6 @@ export function JournalPage({ refreshKey, onOpenEntry, onOpenSale, onOpenNewEntr
           <div className="muted">Tổng cộng {paged.total} chứng từ · Nhấn vào dòng để xem chi tiết, duyệt hoặc lập bút toán đảo</div>
         </div>
         <div className="row">
-          <button type="button" className="btn ghost sm" onClick={() => onDownload(() => api.exportLedgerXlsx({ from, to }))}><Icon.Download /> Xuất Excel (.xlsx)</button>
-          <button type="button" className="btn ghost sm" onClick={() => onDownload(() => api.exportReportsPdf({ from, to }))}><Icon.Download /> In / Tải PDF</button>
           <button type="button" className="btn ghost sm" onClick={onOpenSale}>+ Ghi doanh thu</button>
           <button type="button" className="btn sm" onClick={onOpenNewEntry}><Icon.Plus /> Định khoản mới</button>
         </div>

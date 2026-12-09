@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 
 export const Icon = {
@@ -42,14 +42,22 @@ export function Flash({ msg, onClose }) {
 }
 
 export function Drawer({ title, subtitle, onClose, footer, children }) {
+  const downOnBackdrop = useRef(false)
   useEffect(() => {
     const h = e => { if (e.key === 'Escape') onClose() }
     window.addEventListener('keydown', h)
     return () => window.removeEventListener('keydown', h)
   }, [onClose])
   return (
-    <div className="drawer-bg" onClick={onClose}>
-      <div className="drawer" role="dialog" aria-modal="true" aria-label={title} onClick={e => e.stopPropagation()}>
+    <div
+      className="drawer-bg"
+      onMouseDown={(e) => { downOnBackdrop.current = e.target === e.currentTarget }}
+      onClick={(e) => {
+        if (downOnBackdrop.current && e.target === e.currentTarget) onClose()
+        downOnBackdrop.current = false
+      }}
+    >
+      <div className="drawer" role="dialog" aria-modal="true" aria-label={title}>
         <div className="drawer-head">
           <div>
             <h2>{title}</h2>
@@ -64,20 +72,29 @@ export function Drawer({ title, subtitle, onClose, footer, children }) {
   )
 }
 
-export function Modal({ title, onClose, wide, children }) {
+export function Modal({ title, onClose, wide, small, children, footer }) {
+  const downOnBackdrop = useRef(false)
   useEffect(() => {
     const h = e => { if (e.key === 'Escape') onClose() }
     window.addEventListener('keydown', h)
     return () => window.removeEventListener('keydown', h)
   }, [onClose])
   return (
-    <div className="modal-bg" onClick={onClose}>
-      <div className={`modal ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label={title} onClick={e => e.stopPropagation()}>
+    <div
+      className="modal-bg"
+      onMouseDown={(e) => { downOnBackdrop.current = e.target === e.currentTarget }}
+      onClick={(e) => {
+        if (downOnBackdrop.current && e.target === e.currentTarget) onClose()
+        downOnBackdrop.current = false
+      }}
+    >
+      <div className={`modal ${wide ? 'wide' : ''} ${small ? 'sm' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-head">
           <h2>{title}</h2>
           <button type="button" className="btn gray sm" onClick={onClose}><Icon.Close /> Đóng</button>
         </div>
         <div className="modal-body">{children}</div>
+        {footer && <div className="modal-foot">{footer}</div>}
       </div>
     </div>
   )

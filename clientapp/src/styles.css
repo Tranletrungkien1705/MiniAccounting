@@ -58,19 +58,10 @@ body {
 .vc-brand-name { font-size: 14.5px; font-weight: 800; letter-spacing: -0.01em; line-height: 1.15; }
 .vc-brand-sub { font-size: 10px; color: rgba(255,255,255,0.78); font-weight: 500; }
 
-.vc-top-tabs { display: flex; align-items: stretch; gap: 2px; height: 100%; overflow: visible; flex: 1; padding: 0 4px; }
-.vc-top-tab {
-  border: none; background: transparent; color: rgba(255,255,255,0.86);
-  padding: 0 9px; font-family: inherit; font-size: 12.5px; font-weight: 600;
-  cursor: pointer; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; flex-shrink: 0;
-  position: relative; transition: color .14s, background .14s; text-decoration: none;
-}
-.vc-top-tab:hover { color: #fff; background: rgba(255,255,255,0.1); }
-.vc-top-tab.active { color: #fff; font-weight: 700; }
-.vc-top-tab.active::after {
-  content: ''; position: absolute; left: 8px; right: 8px; bottom: 0; height: 3px;
-  background: #ffffff; border-radius: 3px 3px 0 0;
-}
+.vc-top-context { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; padding: 0 10px; overflow: hidden; }
+.vc-top-crumb-group { font-size: 12px; color: rgba(255,255,255,0.75); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vc-top-crumb-sep { color: rgba(255,255,255,0.45); }
+.vc-top-crumb-page { font-size: 13px; color: #fff; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .vc-top-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .vc-top-btn {
@@ -79,9 +70,12 @@ body {
   color: #fff; font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
   text-decoration: none; transition: background .14s; white-space: nowrap; flex-shrink: 0;
 }
-.vc-top-btn:hover { background: rgba(255,255,255,0.22); }
+.vc-top-btn:hover:not(:disabled) { background: rgba(255,255,255,0.22); }
+.vc-top-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.vc-top-btn.export { background: rgba(255,255,255,0.96); color: var(--brand); border-color: #fff; font-weight: 700; }
+.vc-top-btn.export:hover:not(:disabled) { background: #eff6ff; }
 .vc-top-btn.solid { background: #fff; color: var(--brand); border-color: #fff; }
-.vc-top-btn.solid:hover { background: #f8fafc; }
+.vc-top-btn.solid:hover:not(:disabled) { background: #f8fafc; }
 .vc-kbd { font-family: 'JetBrains Mono', monospace; font-size: 10px; padding: 1px 5px; border-radius: 4px; background: rgba(0,0,0,0.24); color: #fff; }
 
 /* Body + Light White Collapsible Sub-Sidebar */
@@ -214,6 +208,7 @@ tfoot td { padding: 10px 12px; background: #f8fafc; border-top: 1px solid var(--
 
 .modal-bg { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.5); backdrop-filter: blur(3px); display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 70; }
 .modal { background: #fff; border-radius: var(--radius-lg); width: min(640px, 100%); max-height: 90vh; display: flex; flex-direction: column; box-shadow: var(--shadow-lg); border: 1px solid var(--border); overflow: hidden; }
+.modal.sm { width: min(440px, 100%); }
 .modal.wide { width: min(860px, 100%); }
 .modal-head, .drawer-head { padding: 15px 20px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 12px; background: #fafbfd; }
 .modal-head h2, .drawer-head h2 { margin: 0; font-size: 16px; font-weight: 700; }
@@ -316,17 +311,18 @@ tfoot td { padding: 10px 12px; background: #f8fafc; border-top: 1px solid var(--
   .vc-kbd {
     display: none;
   }
-  .vc-top-tabs {
+  .vc-top-context {
     order: 3;
     flex: 1 0 100%;
-    overflow-x: auto;
     padding: 4px 0 0;
     border-top: 1px solid rgba(255, 255, 255, 0.16);
   }
   .vc-top-right {
     margin-left: auto;
     flex-wrap: wrap;
+    justify-content: flex-end;
     gap: 4px;
+    max-width: 100%;
   }
   .vc-top-btn {
     padding: 5px 8px;
@@ -346,9 +342,13 @@ tfoot td { padding: 10px 12px; background: #f8fafc; border-top: 1px solid var(--
     padding: 12px;
   }
   .modal,
+  .modal.sm,
   .modal.wide {
     width: calc(100vw - 24px);
     max-width: calc(100vw - 24px);
     max-height: 90dvh;
+  }
+  input, select, textarea {
+    font-size: 16px;
   }
 }

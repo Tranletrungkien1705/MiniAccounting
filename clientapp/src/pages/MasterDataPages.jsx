@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api, fmtDate, fmtMoney } from '../api'
 import { ACC_TYPE_VI, Flash, Icon, Modal, PaginationBar, paginateClient } from '../components/UiKit'
+import { useVinaPageExport } from '../vinacore-ui/components/VinaPageExportContext'
 
 export function AccountsPage({ onSelectAccount, onDownload }) {
   const [accs, setAccs] = useState([])
@@ -26,6 +27,27 @@ export function AccountsPage({ onSelectAccount, onDownload }) {
     return true
   })
   const { slice, total, safePage } = paginateClient(filtered, page, pageSize)
+
+  const exportAccounts = (kind) => api.exportCurrentTable(
+    kind,
+    `Hệ thống Tài khoản Kế toán (${org?.accountingRegime || 'TT133'})`,
+    ['Mã TK', 'Tên tài khoản', 'Tên tiếng Anh', 'Phân loại', 'Tính chất', 'Trạng thái'],
+    filtered.map(a => [
+      a.code,
+      a.name,
+      a.englishName || '—',
+      (ACC_TYPE_VI[a.type] || { text: a.type }).text,
+      a.nature === 'Both' ? 'Lưỡng tính' : a.nature === 'Credit' ? 'Dư Có' : 'Dư Nợ',
+      a.isActive ? 'Hoạt động' : 'Ngưng'
+    ]),
+    'he-thong-tai-khoan'
+  )
+
+  useVinaPageExport({
+    title: `Hệ thống Tài khoản Kế toán (${org?.accountingRegime || 'TT133'})`,
+    onExportExcel: () => exportAccounts('xlsx'),
+    onExportPdf: () => exportAccounts('pdf')
+  }, [filtered, org])
 
   const changeRegime = async (regime) => {
     try {
@@ -66,8 +88,6 @@ export function AccountsPage({ onSelectAccount, onDownload }) {
             <option value="TT200">Chế độ TT200 (Doanh nghiệp lớn)</option>
             <option value="TT88">Chế độ TT88 (Hộ kinh doanh)</option>
           </select>
-          <button type="button" className="btn ghost sm" onClick={() => onDownload(() => api.exportLedgerXlsx())}><Icon.Download /> Xuất Excel (.xlsx)</button>
-          <button type="button" className="btn ghost sm" onClick={() => onDownload(() => api.exportReportsPdf())}><Icon.Download /> In / Tải PDF</button>
           <button type="button" className="btn sm" onClick={() => { setIsNew(true); setEditItem({ code: '', name: '', englishName: '', type: 'Expense', nature: 'Debit', parentCode: '', level: 2, allowDirectPosting: true, requirePartner: false, requireCostCenter: false, regime: org?.accountingRegime || 'TT133', isActive: true }) }}><Icon.Plus /> Thêm Tài khoản</button>
         </div>
       </div>
@@ -171,6 +191,12 @@ export function PartnersPage({ onDownload }) {
   }
   useEffect(() => { load() }, [group, page, pageSize])
 
+  useVinaPageExport({
+    title: 'Danh mục Đối tác Công nợ (131 / 331)',
+    onExportExcel: () => api.exportPartnersXlsx(),
+    onExportPdf: () => api.exportPartnersPdf()
+  }, [])
+
   const save = async () => {
     try {
       const payload = { ...editItem, creditLimit: Number(editItem.creditLimit) || 0, paymentTermDays: Number(editItem.paymentTermDays) || 30 }
@@ -198,8 +224,6 @@ export function PartnersPage({ onDownload }) {
           <div className="muted">Quản lý Mã số thuế, kênh bán hàng, hạn mức tín dụng, tài khoản ngân hàng &amp; cảnh báo rủi ro MST</div>
         </div>
         <div className="row">
-          <button type="button" className="btn ghost sm" onClick={() => onDownload(() => api.exportPartnersXlsx())}><Icon.Download /> Xuất Excel (.xlsx)</button>
-          <button type="button" className="btn ghost sm" onClick={() => onDownload(() => api.exportPartnersPdf())}><Icon.Download /> In / Tải PDF</button>
           <button type="button" className="btn sm" onClick={() => setEditItem({ partnerCode: '', partnerName: '', taxCode: '', partnerGroup: 'Customer', channelTag: 'Local', defaultAccountCode: '131', creditLimit: 200000000, paymentTermDays: 30, taxRiskStatus: 'Safe', isActive: true })}><Icon.Plus /> Thêm Đối tác</button>
         </div>
       </div>
@@ -317,6 +341,26 @@ export function CostCentersPage({ onDownload }) {
   const load = () => api.costCenters({ search: q, page, pageSize }).then(r => setPaged(r.data)).catch(e => setMsg({ ok: false, text: e.message }))
   useEffect(() => { load() }, [page, pageSize])
 
+  const exportCostCenters = async (kind) => {
+    const res = await api.costCenters({ search: q, page: 1, pageSize: 500 })
+    const rows = (res.data?.items || []).map(c => [
+      c.code, c.name, c.category, c.managerName || '—', Number(c.monthlyBudget || 0)
+    ])
+    return api.exportCurrentTable(
+      kind,
+      'Danh mục Trung tâm Chi phí & Kênh bán hàng',
+      ['Mã CC', 'Tên Trung tâm Chi phí', 'Phân loại', 'Người phụ trách', 'Ngân sách tháng'],
+      rows,
+      'trung-tam-chi-phi'
+    )
+  }
+
+  useVinaPageExport({
+    title: 'Danh mục Trung tâm Chi phí & Kênh bán hàng',
+    onExportExcel: () => exportCostCenters('xlsx'),
+    onExportPdf: () => exportCostCenters('pdf')
+  }, [q])
+
   const save = async () => {
     try {
       const payload = { ...editItem, monthlyBudget: Number(editItem.monthlyBudget) || 0 }
@@ -334,8 +378,6 @@ export function CostCentersPage({ onDownload }) {
           <div className="muted">Phân bổ chi phí TK 641/642 theo từng kênh TikTok, Shopee, Showroom hoặc chi nhánh</div>
         </div>
         <div className="row">
-          <button type="button" className="btn ghost sm" onClick={() => onDownload(() => api.exportLedgerXlsx())}><Icon.Download /> Xuất Excel (.xlsx)</button>
-          <button type="button" className="btn ghost sm" onClick={() => onDownload(() => api.exportReportsPdf())}><Icon.Download /> In / Tải PDF</button>
           <button type="button" className="btn sm" onClick={() => setEditItem({ code: '', name: '', category: 'Channel', managerName: '', monthlyBudget: 50000000, isActive: true })}><Icon.Plus /> Thêm TT Chi phí</button>
         </div>
       </div>
@@ -423,6 +465,39 @@ export function FiscalPeriodsPage({ onDownload }) {
   }
   useEffect(() => { load() }, [page, pageSize])
 
+  const exportPeriodsOrAudit = (kind) => {
+    if (tab === 'audit') {
+      return api.exportCurrentTable(
+        kind,
+        'Nhật ký Kiểm toán Kế toán (Audit Trail)',
+        ['Thời gian', 'Hành động', 'Đối tượng', 'Người thực hiện', 'Chi tiết'],
+        audits.map(a => [
+          new Date(a.createdAt).toLocaleString('vi-VN'),
+          a.action,
+          `${a.entityType} #${a.entityId}`,
+          a.actor,
+          a.details
+        ]),
+        'nhat-ky-kiem-toan'
+      )
+    }
+    return api.exportCurrentTable(
+      kind,
+      'Danh sách Kỳ Kế toán & Trạng thái Khóa sổ',
+      ['Mã kỳ', 'Tên kỳ kế toán', 'Từ ngày', 'Đến ngày', 'Trạng thái', 'Người khóa / Lý do'],
+      (paged.items || []).map(p => [
+        p.periodCode, p.periodName, fmtDate(p.startDate), fmtDate(p.endDate), p.status, p.closedBy || p.unlockReason || 'Đang mở'
+      ]),
+      'ky-ke-toan-khoa-so'
+    )
+  }
+
+  useVinaPageExport({
+    title: tab === 'audit' ? 'Nhật ký Kiểm toán (Audit Trail)' : 'Kỳ Kế toán & Trạng thái Khóa sổ',
+    onExportExcel: () => exportPeriodsOrAudit('xlsx'),
+    onExportPdf: () => exportPeriodsOrAudit('pdf')
+  }, [tab, paged.items, audits])
+
   const openChecklist = async (p) => {
     try {
       const r = await api.periodChecklist(p.id)
@@ -465,8 +540,6 @@ export function FiscalPeriodsPage({ onDownload }) {
           <div className="muted">Kiểm soát 5 điều kiện trước khi Khóa cứng (HardLocked) chống sửa đổi số liệu quá khứ</div>
         </div>
         <div className="row">
-          <button type="button" className="btn ghost sm" onClick={() => onDownload(() => api.exportLedgerXlsx())}><Icon.Download /> Xuất Excel (.xlsx)</button>
-          <button type="button" className="btn ghost sm" onClick={() => onDownload(() => api.exportReportsPdf())}><Icon.Download /> In / Tải PDF</button>
           <button type="button" className="btn sm" onClick={() => setEditItem({ periodCode: '2027-01', periodName: 'Tháng 01/2027', fiscalYear: 2027, periodType: 'Month', startDate: '2027-01-01', endDate: '2027-01-31' })}><Icon.Plus /> Mở Kỳ mới</button>
         </div>
       </div>

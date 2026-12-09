@@ -1,12 +1,18 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
 using MiniAccounting.Data;
 using MiniAccounting.Services;
 using Serilog;
 using VinaCore.Core;
+using VinaCore.Core.Auth;
 using VinaCore.Core.Copilot;
 
 LowMemPdfWriter.EnsureFontResolver();
+JwtSecurityTokenHandler.DefaultMapInboundClaims = false;
 AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
 
 FleetObs.ConfigureLogger("miniaccounting");
@@ -27,6 +33,33 @@ builder.Services.AddScoped<ITenantContext, TenantContext>();
 builder.Services.AddScoped<IAccountingService, AccountingService>();
 builder.Services.AddScoped<IEnterpriseModulesService, EnterpriseModulesService>();
 builder.Services.AddScoped<IExportService, ExportService>();
+builder.Services.AddHttpClient();
+var ssoAuthority = Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "https://minisso.onrender.com";
+var ssoClientSecret = Environment.GetEnvironmentVariable("SSO_CLIENT_SECRET") ?? "service-secret-demo";
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o =>
+{
+    o.Authority = ssoAuthority;
+    o.RequireHttpsMetadata = ssoAuthority.StartsWith("https");
+    o.TokenValidationParameters = new TokenValidationParameters
+    {
+        ValidateIssuer = true,
+        ValidIssuer = ssoAuthority,
+        ValidateAudience = false,
+        ValidateLifetime = true,
+        NameClaimType = "name",
+        RoleClaimType = "role"
+    };
+    o.Events = new JwtBearerEvents
+    {
+        OnMessageReceived = ctx =>
+        {
+            if (string.IsNullOrEmpty(ctx.Token) && ctx.Request.Cookies.TryGetValue("vc_access_token", out var cookieToken))
+                ctx.Token = cookieToken;
+            return Task.CompletedTask;
+        }
+    };
+});
+builder.Services.AddAuthorization();
 builder.Services.AddSingleton<IVinaCopilotTool, CheckAccountBalanceTool>();
 builder.Services.AddSingleton<IVinaCopilotTool, GetFinancialKpiSummaryTool>();
 builder.Services.AddSingleton<IVinaCopilotTool, CreateJournalEntryDraftTool>();
@@ -83,7 +116,9 @@ fwdOptions.KnownProxies.Clear();
 app.UseForwardedHeaders(fwdOptions);
 
 app.UseFleetObs();
-FleetObs.ReportLicense(Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "https://minisso.onrender.com", "miniaccounting");
+FleetObs.ReportLicense(ssoAuthority, "miniaccounting");
+app.UseAuthentication();
+app.UseAuthorization();
 
 // Multi-tenant: X-Api-Key -> OrgId
 app.Use(async (ctx, next) =>
@@ -133,6 +168,20 @@ app.MapPost("/api/post-sale", async (SaleDto dto, IAccountingService acc) =>
 });
 
 app.MapControllers();
+app.MapGet("/api/whoami", (ClaimsPrincipal u) => Results.Ok(new
+{
+    app = "miniaccounting",
+    sub = u.FindFirst("sub")?.Value,
+    name = u.Identity?.Name ?? u.FindFirst("name")?.Value,
+    email = u.FindFirst("email")?.Value,
+    tenant = u.FindFirst("tenant")?.Value,
+    roles = u.FindAll("role").Select(c => c.Value)
+})).RequireAuthorization();
+app.MapVinaSsoAuthEndpoints(o =>
+{
+    o.Authority = ssoAuthority;
+    o.LegacyPasswordClientSecret = ssoClientSecret;
+});
 app.UseVinaCorePlatform();
 app.MapFallbackToFile("index.html");
 

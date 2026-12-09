@@ -1,7 +1,10 @@
+using System.Text.Json;
 using ClosedXML.Excel;
 using MiniAccounting.Models;
 
 namespace MiniAccounting.Services;
+
+public sealed record ExportTableRequest(string? Title, string? SheetName, string? FileName, List<string>? Columns, List<List<JsonElement>>? Rows);
 
 public interface IExportService
 {
@@ -28,6 +31,8 @@ public interface IExportService
     Task<byte[]> BuildFxRevalPdfAsync(string? periodCode = null);
     Task<byte[]> BuildTax01GtgtWorkbookAsync(DateTime? from = null, DateTime? to = null);
     Task<byte[]> BuildTax01GtgtPdfAsync(DateTime? from = null, DateTime? to = null);
+    byte[] ExportTableExcel(ExportTableRequest req);
+    byte[] ExportTablePdf(ExportTableRequest req);
 }
 
 public sealed class ExportService : IExportService
@@ -821,6 +826,87 @@ public sealed class ExportService : IExportService
                 $"{d.EligibleInputVat25:#,##0}", $"{d.OutputVat35:#,##0}",
                 $"{d.TaxPayable40:#,##0}", $"{d.CarryForwardNext43:#,##0}", d.Status
             }).ToList());
+    }
+
+    public byte[] ExportTableExcel(ExportTableRequest req)
+    {
+        var cols = req.Columns is { Count: > 0 } ? req.Columns : ["Dữ liệu"];
+        var rows = req.Rows ?? [];
+        var sheetName = SanitizeSheetName(req.SheetName ?? req.Title ?? "DuLieuKeToan");
+
+        using var wb = new XLWorkbook();
+        var ws = wb.Worksheets.Add(sheetName);
+        for (int c = 0; c < cols.Count; c++)
+        {
+            ws.Cell(1, c + 1).Value = cols[c];
+            ws.Column(c + 1).Width = Math.Clamp(cols[c].Length + 8, 14.0, 38.0);
+        }
+        StyleSheetHeader(ws, cols.Count);
+
+        int r = 2;
+        foreach (var row in rows)
+        {
+            for (int c = 0; c < cols.Count; c++)
+            {
+                var cell = ws.Cell(r, c + 1);
+                if (c < row.Count)
+                {
+                    var el = row[c];
+                    if (el.ValueKind == JsonValueKind.Number && el.TryGetDecimal(out var dec))
+                    {
+                        cell.Value = dec;
+                        cell.Style.NumberFormat.Format = "#,##0";
+                    }
+                    else
+                    {
+                        cell.Value = JsonCellToString(el);
+                    }
+                }
+                else
+                {
+                    cell.Value = "";
+                }
+                cell.Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
+                cell.Style.Border.OutsideBorderColor = BorderGray;
+            }
+            r++;
+        }
+
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        return ms.ToArray();
+    }
+
+    public byte[] ExportTablePdf(ExportTableRequest req)
+    {
+        var title = string.IsNullOrWhiteSpace(req.Title) ? "BÁO CÁO KẾ TOÁN" : req.Title.Trim();
+        var cols = req.Columns is { Count: > 0 } ? req.Columns.ToArray() : ["Nội dung"];
+        var rows = (req.Rows ?? [])
+            .Select(r => Enumerable.Range(0, cols.Length).Select(i => i < r.Count ? JsonCellToString(r[i]) : "").ToArray())
+            .ToList();
+        return BuildSimpleTablePdf(
+            title,
+            $"MiniAccounting · Xuất lúc: {DateTime.Now:dd/MM/yyyy HH:mm} · {rows.Count:N0} dòng dữ liệu",
+            cols,
+            rows);
+    }
+
+    private static string JsonCellToString(JsonElement el) => el.ValueKind switch
+    {
+        JsonValueKind.String => el.GetString() ?? "",
+        JsonValueKind.Number => el.TryGetDecimal(out var d) ? d.ToString("#,##0.##") : el.ToString(),
+        JsonValueKind.True => "Có",
+        JsonValueKind.False => "Không",
+        JsonValueKind.Null or JsonValueKind.Undefined => "",
+        _ => el.ToString()
+    };
+
+    private static string SanitizeSheetName(string name)
+    {
+        var invalid = new[] { '\\', '/', '?', '*', '[', ']', ':' };
+        var cleaned = new string(name.Where(ch => !invalid.Contains(ch)).ToArray()).Trim();
+        if (string.IsNullOrEmpty(cleaned)) cleaned = "DuLieu";
+        return cleaned.Length > 31 ? cleaned[..31] : cleaned;
     }
 
     private static byte[] BuildSimpleTablePdf(string title, string subtitle, string[] headers, List<string[]> rows)

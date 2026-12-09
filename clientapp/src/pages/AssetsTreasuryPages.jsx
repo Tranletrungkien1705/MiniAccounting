@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { api, fmtDate, fmtMoney } from '../api'
 import { Flash, Icon, Modal, PaginationBar, paginateClient } from '../components/UiKit'
+import { useVinaPageExport } from '../vinacore-ui/components/VinaPageExportContext'
 
 export function FixedAssetsPage({ onDownload }) {
   const [tab, setTab] = useState('assets') // assets | runs
@@ -68,6 +69,20 @@ export function FixedAssetsPage({ onDownload }) {
   const totalNbv = paged.items.reduce((s, a) => s + (a.netBookValue || 0), 0)
   const monthlyDep = paged.items.filter(a => a.status === 'InUse').reduce((s, a) => s + (a.monthlyDepreciation || 0), 0)
 
+  const exportRuns = (kind) => api.exportCurrentTable(
+    kind,
+    'Lịch sử Chạy Khấu hao TSCĐ (TT45)',
+    ['Kỳ KH', 'Ngày chạy', 'Số chứng từ', 'Số TS', 'Tổng Khấu hao', 'Ghi chú', 'Trạng thái'],
+    runs.map(r => [r.periodCode, fmtDate(r.runDate), r.entryNo || '—', r.assetCount, Number(r.totalDepreciation || 0), r.notes || '', r.status]),
+    'lich-su-khau-hao-tt45'
+  )
+
+  useVinaPageExport({
+    title: tab === 'runs' ? 'Lịch sử Chạy Khấu hao TSCĐ (TT45)' : 'Tài sản Cố định (211/213) & CCDC (242)',
+    onExportExcel: () => (tab === 'runs' ? exportRuns('xlsx') : api.exportFixedAssetsXlsx()),
+    onExportPdf: () => (tab === 'runs' ? exportRuns('pdf') : api.exportFixedAssetsPdf())
+  }, [tab, runs])
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div className="kpi-grid" style={{ marginBottom: 0 }}>
@@ -84,8 +99,6 @@ export function FixedAssetsPage({ onDownload }) {
             <div className="muted">Theo dõi nguyên giá, khấu hao lũy kế, chạy batch khấu hao tháng tự động định khoản Nợ 641/642 Có 214</div>
           </div>
           <div className="row">
-            <button type="button" className="btn ghost sm" onClick={() => onDownload(() => api.exportFixedAssetsXlsx())}><Icon.Download /> Xuất Excel (.xlsx)</button>
-            <button type="button" className="btn ghost sm" onClick={() => onDownload(() => api.exportFixedAssetsPdf())}><Icon.Download /> In / Tải PDF</button>
             <button type="button" className="btn sm" onClick={() => setEditItem({ assetCode: '', assetName: '', assetGroup: 'Tangible_211', acquireDate: new Date().toISOString().slice(0, 10), startDepDate: new Date().toISOString().slice(0, 10), originalCost: 50000000, residualValue: 0, usefulLifeMonths: 36, expenseAccount: '642', costCenterId: '', status: 'InUse' })}><Icon.Plus /> Ghi tăng TSCĐ</button>
           </div>
         </div>
@@ -293,6 +306,33 @@ export function TreasuryBankPage({ onDownload }) {
   const bookPaged = paginateClient(book?.bookLines || [], page, pageSize)
   const feedPaged = paginateClient(book?.bankFeedLines || [], feedPage, feedPageSize)
 
+  const exportTreasuryTab = (kind) => {
+    if (tab === 'feed') {
+      return api.exportCurrentTable(
+        kind,
+        'Sao kê Ngân hàng Bank Feed (TK 112)',
+        ['Ngày GD', 'Mã GD', 'Tài khoản', 'Đối tác', 'Nội dung sao kê', 'Ghi Có (Thu)', 'Ghi Nợ (Chi)', 'Trạng thái'],
+        (book?.bankFeedLines || []).map(f => [
+          fmtDate(f.txnDate), f.refNo, f.bankAccountCode, f.counterpartyName || '—', f.description, Number(f.inflow || 0), Number(f.outflow || 0), f.matchStatus
+        ]),
+        'sao-ke-bank-feed-112'
+      )
+    }
+    return api.exportCurrentTable(
+      kind,
+      'Danh mục Quỹ Tiền mặt & Tài khoản Ngân hàng',
+      ['Mã', 'Loại', 'Ngân hàng / Quỹ', 'Số tài khoản', 'TK Sổ cái', 'Tiền tệ', 'Số dư đầu kỳ'],
+      (banks.items || []).map(b => [b.code, b.accountKind, b.bankName, b.accountNumber, b.glAccountCode, b.currencyCode, Number(b.openingBalance || 0)]),
+      'danh-muc-quy-ngan-hang'
+    )
+  }
+
+  useVinaPageExport({
+    title: tab === 'feed' ? 'Sao kê Ngân hàng Bank Feed (112)' : tab === 'accounts' ? 'Danh mục Quỹ & Tài khoản Ngân hàng' : 'Sổ Quỹ S07 & Sổ Tiền gửi NH S08',
+    onExportExcel: () => (tab === 'book' ? api.exportCashBankXlsx({ bankAccountId: selectedBankId }) : exportTreasuryTab('xlsx')),
+    onExportPdf: () => (tab === 'book' ? api.exportCashBankPdf({ bankAccountId: selectedBankId }) : exportTreasuryTab('pdf'))
+  }, [tab, selectedBankId, book, banks.items])
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       {book && (
@@ -311,8 +351,6 @@ export function TreasuryBankPage({ onDownload }) {
             <div className="muted">Quản lý từng quỹ/tài khoản ngân hàng (VCB/TCB/USD), nạp sao kê CSV và khớp tự động vào sổ cái</div>
           </div>
           <div className="row">
-            <button type="button" className="btn ghost sm" onClick={() => onDownload(() => api.exportCashBankXlsx({ bankAccountId: selectedBankId }))}><Icon.Download /> Xuất Excel (.xlsx)</button>
-            <button type="button" className="btn ghost sm" onClick={() => onDownload(() => api.exportCashBankPdf({ bankAccountId: selectedBankId }))}><Icon.Download /> In / Tải PDF</button>
             <button type="button" className="btn ghost sm" onClick={() => setShowImport(true)}>+ Nạp Bank Feed</button>
             <button type="button" className="btn sm" onClick={() => setBankModal({ code: '', accountKind: 'Bank', bankCode: 'MB', bankName: '', accountNumber: '', accountHolder: '', currencyCode: 'VND', glAccountCode: '112', openingBalance: 0, isActive: true })}><Icon.Plus /> Thêm Quỹ/TK NH</button>
           </div>
@@ -470,6 +508,20 @@ export function FxRevaluationPage({ onDownload }) {
   }
   useEffect(() => { load() }, [periodCode, page, pageSize])
 
+  const exportRates = (kind) => api.exportCurrentTable(
+    kind,
+    'Danh mục Tiền tệ & Tỷ giá Ngoại tệ',
+    ['Mã NT', 'Tên tiền tệ', 'TG Mua', 'TG Bán', 'TG Ghi sổ', 'TG Cuối kỳ', 'Nguồn'],
+    (rates.items || []).map(c => [c.currencyCode, c.currencyName, Number(c.buyRate || 0), Number(c.sellRate || 0), Number(c.bookRate || 0), Number(c.closingRate || 0), c.source]),
+    'danh-muc-ty-gia-ngoai-te'
+  )
+
+  useVinaPageExport({
+    title: tab === 'rates' ? 'Danh mục Tiền tệ & Tỷ giá Ngoại tệ' : `Đánh giá lại Tỷ giá Cuối kỳ ${periodCode} (TK 413)`,
+    onExportExcel: () => (tab === 'rates' ? exportRates('xlsx') : api.exportFxXlsx({ periodCode })),
+    onExportPdf: () => (tab === 'rates' ? exportRates('pdf') : api.exportFxPdf({ periodCode }))
+  }, [tab, periodCode, rates.items])
+
   const executeReval = async () => {
     try {
       const r = await api.executeFxReval({ periodCode, actor: 'chief_acc' })
@@ -505,8 +557,6 @@ export function FxRevaluationPage({ onDownload }) {
             <div className="muted">Đánh giá lại số dư tiền ngoại tệ (1122) &amp; công nợ nhập khẩu/quảng cáo ngoại tệ (331) theo tỷ giá NHTM cuối kỳ</div>
           </div>
           <div className="row">
-            <button type="button" className="btn ghost sm" onClick={() => onDownload(() => api.exportFxXlsx({ periodCode }))}><Icon.Download /> Xuất Excel (.xlsx)</button>
-            <button type="button" className="btn ghost sm" onClick={() => onDownload(() => api.exportFxPdf({ periodCode }))}><Icon.Download /> In / Tải PDF</button>
             <button type="button" className="btn sm" onClick={executeReval}>Hạch toán Đánh giá TK 413</button>
           </div>
         </div>

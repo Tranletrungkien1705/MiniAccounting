@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { Routes, Route, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api } from './api'
 import { Flash, Icon, Modal, XmlTt78Modal } from './components/UiKit'
 import { VinaCopilotDrawer } from './vinacore-ui/components/VinaCopilotDrawer'
 import { VinaConsentCheckbox, submitVinaConsent, validateVinaConsentState } from './vinacore-ui/components/VinaConsentCheckbox'
+import { VinaPageExportProvider, useVinaPageExportContext } from './vinacore-ui/components/VinaPageExportContext'
 import { DashboardPage } from './pages/DashboardPage'
 import { EntryDrawer, EntryForm, JournalPage, LedgerDrawer, SaleForm } from './pages/JournalPage'
 import { FinancialReportsPage, TrialBalancePage } from './pages/ReportsPages'
@@ -122,45 +123,42 @@ function CommandPalette({ open, onClose, onPickAccount, onNav, onAction }) {
 }
 
 function ShellLayout({
-  org, cacheHdr, globalMsg, clearMsg,
-  onOpenNewEntry, onOpenSale, onOpenXml, onDownload,
+  org, cacheHdr, globalMsg, clearMsg, setFlashMsg,
+  session, onStartSsoLogin, onLogout,
+  onOpenNewEntry, onOpenSale, onOpenXml,
   onOpenCmd, onOpenConsent
 }) {
   const loc = useLocation()
   const nav = useNavigate()
+  const { exportConfig, setExportConfig } = useVinaPageExportContext()
   const [sidebarFilter, setSidebarFilter] = useState('')
   const [collapsed, setCollapsed] = useState(false)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  const [sessionModalOpen, setSessionModalOpen] = useState(false)
+  const [exportBusy, setExportBusy] = useState('')
 
   useEffect(() => {
     setMobileNavOpen(false)
-  }, [loc.pathname])
-
-  const currentMod = useMemo(() => {
-    const p = loc.pathname.toLowerCase()
-    if (p.startsWith('/trial') || p.startsWith('/reports') || p.startsWith('/bi')) return MODULES[3]
-    if (p.startsWith('/vat') || p.startsWith('/masters/periods') || (p.startsWith('/control-tower') && !loc.search.includes('tab=items')) || (p.startsWith('/journal') && loc.search.includes('PendingApproval'))) return MODULES[2]
-    if (p.startsWith('/journal') || p.startsWith('/treasury') || p.startsWith('/assets') || p.startsWith('/fx') || p.startsWith('/ar-ap')) return MODULES[1]
-    return MODULES[0]
-  }, [loc.pathname, loc.search])
+    setExportConfig(null)
+  }, [loc.pathname, setExportConfig])
 
   const pageMeta = useMemo(() => {
     const p = loc.pathname.toLowerCase()
     if (p.startsWith('/control-tower')) return { title: 'Control Tower & Master Data Mở rộng', crumbs: ['Tổng quan', 'Control Tower'] }
-    if (p.startsWith('/treasury')) return { title: 'Sổ Quỹ S07, Sổ TGNH S08 & Bank Feed', crumbs: ['Quỹ & TSCĐ', 'Quỹ & Ngân hàng'] }
-    if (p.startsWith('/assets')) return { title: 'Tài sản Cố định (211) & Khấu hao TT45', crumbs: ['Quỹ & TSCĐ', 'TSCĐ & Khấu hao'] }
-    if (p.startsWith('/fx')) return { title: 'Đa tiền tệ & Đánh giá Tỷ giá TK 413', crumbs: ['Quỹ & TSCĐ', 'Ngoại tệ TK 413'] }
-    if (p.startsWith('/reports/cash-flow')) return { title: 'Lưu chuyển Tiền tệ B03-DN & Dự báo 13 Tuần', crumbs: ['Kế toán & BCTC', 'Lưu chuyển Tiền tệ B03'] }
-    if (p.startsWith('/bi/cost-centers')) return { title: 'Ngân sách vs Thực chi & Lãi lỗ Đa kênh', crumbs: ['Danh mục & BI', 'Budget vs Actuals'] }
-    if (p.startsWith('/journal')) return { title: 'Sổ Nhật ký chung & Phê duyệt Chứng từ', crumbs: ['Kế toán & BCTC', 'Sổ Nhật ký'] }
-    if (p.startsWith('/ar-ap')) return { title: 'Công nợ Phải thu (131) / Phải trả (331) & Tuổi nợ', crumbs: ['Công nợ & Thuế', 'AR/AP & Aging'] }
-    if (p.startsWith('/vat')) return { title: 'Bảng kê VAT & Tờ khai 01/GTGT (TT78)', crumbs: ['Công nợ & Thuế', 'Thuế GTGT'] }
-    if (p.startsWith('/trial')) return { title: 'Bảng Cân đối Số phát sinh 6 cột', crumbs: ['Kế toán & BCTC', 'Cân đối phát sinh'] }
-    if (p.startsWith('/reports')) return { title: 'Báo cáo Tài chính B02-DN & B01-DN', crumbs: ['Kế toán & BCTC', 'BCTC'] }
-    if (p.startsWith('/masters/partners')) return { title: 'Danh mục Đối tác Công nợ (131 / 331)', crumbs: ['Danh mục & BI', 'Đối tác'] }
-    if (p.startsWith('/masters/cost-centers')) return { title: 'Danh mục Trung tâm Chi phí & Kênh', crumbs: ['Danh mục & BI', 'Trung tâm Chi phí'] }
-    if (p.startsWith('/masters/periods')) return { title: 'Kỳ Kế toán, Checklist 9 Bước & Audit Trail', crumbs: ['Danh mục & BI', 'Kỳ kế toán'] }
-    if (p.startsWith('/masters/accounts') || p.startsWith('/accounts')) return { title: `Hệ thống Tài khoản ${org?.accountingRegime || 'TT133'}`, crumbs: ['Danh mục & BI', 'Hệ thống TK'] }
+    if (p.startsWith('/treasury')) return { title: 'Sổ Quỹ S07, Sổ TGNH S08 & Bank Feed', crumbs: ['Hạch toán & TSCĐ', 'Quỹ & Ngân hàng'] }
+    if (p.startsWith('/assets')) return { title: 'Tài sản Cố định (211) & Khấu hao TT45', crumbs: ['Hạch toán & TSCĐ', 'TSCĐ & Khấu hao'] }
+    if (p.startsWith('/fx')) return { title: 'Đa tiền tệ & Đánh giá Tỷ giá TK 413', crumbs: ['Hạch toán & TSCĐ', 'Ngoại tệ TK 413'] }
+    if (p.startsWith('/reports/cash-flow')) return { title: 'Lưu chuyển Tiền tệ B03-DN & Dự báo 13 Tuần', crumbs: ['BCTC & CFO', 'Lưu chuyển Tiền tệ B03'] }
+    if (p.startsWith('/bi/cost-centers')) return { title: 'Ngân sách vs Thực chi & Lãi lỗ Đa kênh', crumbs: ['BCTC & CFO', 'Budget vs Actuals'] }
+    if (p.startsWith('/journal')) return { title: 'Sổ Nhật ký chung & Phê duyệt Chứng từ', crumbs: ['Hạch toán & TSCĐ', 'Sổ Nhật ký'] }
+    if (p.startsWith('/ar-ap')) return { title: 'Công nợ Phải thu (131) / Phải trả (331) & Tuổi nợ', crumbs: ['Hạch toán & TSCĐ', 'AR/AP & Aging'] }
+    if (p.startsWith('/vat')) return { title: 'Bảng kê VAT & Tờ khai 01/GTGT (TT78)', crumbs: ['Duyệt, Thuế & Khóa sổ', 'Thuế GTGT'] }
+    if (p.startsWith('/trial')) return { title: 'Bảng Cân đối Số phát sinh 6 cột', crumbs: ['BCTC & CFO', 'Cân đối phát sinh'] }
+    if (p.startsWith('/reports')) return { title: 'Báo cáo Tài chính B02-DN & B01-DN', crumbs: ['BCTC & CFO', 'BCTC B02/B01'] }
+    if (p.startsWith('/masters/partners')) return { title: 'Danh mục Đối tác Công nợ (131 / 331)', crumbs: ['Đầu vào & Danh mục', 'Đối tác'] }
+    if (p.startsWith('/masters/cost-centers')) return { title: 'Danh mục Trung tâm Chi phí & Kênh', crumbs: ['Đầu vào & Danh mục', 'Trung tâm Chi phí'] }
+    if (p.startsWith('/masters/periods')) return { title: 'Kỳ Kế toán, Checklist 9 Bước & Audit Trail', crumbs: ['Duyệt, Thuế & Khóa sổ', 'Kỳ kế toán'] }
+    if (p.startsWith('/masters/accounts') || p.startsWith('/accounts')) return { title: `Hệ thống Tài khoản ${org?.accountingRegime || 'TT133'}`, crumbs: ['Đầu vào & Danh mục', 'Hệ thống TK'] }
     return { title: 'Tổng quan Tài chính Doanh nghiệp', crumbs: ['Tổng quan', 'Bảng điều khiển'] }
   }, [loc.pathname, org])
 
@@ -172,6 +170,28 @@ function ShellLayout({
       items: m.items.filter(it => it.label.toLowerCase().includes(f) || m.label.toLowerCase().includes(f))
     })).filter(m => m.items.length > 0)
   }, [sidebarFilter])
+
+  const handleScreenExport = async (kind) => {
+    if (exportBusy) return
+    const handler = kind === 'xlsx' ? exportConfig?.onExportExcel : exportConfig?.onExportPdf
+    if (!handler) {
+      setFlashMsg({ ok: false, text: `Màn hình "${pageMeta.title}" đang chuẩn bị dữ liệu xuất ${kind.toUpperCase()}.` })
+      return
+    }
+    setExportBusy(kind)
+    try {
+      await handler()
+      setFlashMsg({ ok: true, text: `Đã xuất ${kind === 'xlsx' ? 'Excel (.xlsx)' : 'PDF (.pdf)'}: ${exportConfig?.title || pageMeta.title}.` })
+    } catch (e) {
+      setFlashMsg({ ok: false, text: e?.message || 'Xuất tệp báo cáo thất bại.' })
+    } finally {
+      setExportBusy('')
+    }
+  }
+
+  const ssoAuthority = session?.ssoAuthority || 'https://minisso.onrender.com'
+  const ssoRegisterUrl = session?.ssoRegisterUrl || `${ssoAuthority}/register`
+  const ssoPortalUrl = session?.ssoPortalUrl || `${ssoAuthority}/portal`
 
   return (
     <div className="vc-shell">
@@ -192,32 +212,55 @@ function ShellLayout({
           </div>
         </div>
 
-        <nav className="vc-top-tabs">
-          {MODULES.map(m => (
-            <button
-              type="button"
-              key={m.key}
-              className={`vc-top-tab ${currentMod.key === m.key ? 'active' : ''}`}
-              onClick={() => nav(m.to)}
-            >
-              <m.icon /> {m.label}
-            </button>
-          ))}
-        </nav>
+        <div className="vc-top-context" aria-label="Vị trí màn hình hiện tại">
+          <span className="vc-top-crumb-group">{pageMeta.crumbs[0]}</span>
+          <span className="vc-top-crumb-sep">/</span>
+          <strong className="vc-top-crumb-page">{pageMeta.crumbs[1]}</strong>
+        </div>
 
         <div className="vc-top-right">
-          <button type="button" className="vc-top-btn" onClick={() => onDownload(() => api.exportLedgerXlsx())}>
-            <Icon.Download /> Excel (.xlsx)
+          <button
+            type="button"
+            className="vc-top-btn export"
+            disabled={!!exportBusy || !exportConfig?.onExportExcel}
+            onClick={() => handleScreenExport('xlsx')}
+            title={`Xuất Excel (.xlsx) · ${exportConfig?.title || pageMeta.title}`}
+          >
+            <Icon.Download /> {exportBusy === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}
           </button>
-          <button type="button" className="vc-top-btn" onClick={() => onDownload(() => api.exportReportsPdf())}>
-            <Icon.Download /> In / Tải PDF
+          <button
+            type="button"
+            className="vc-top-btn export"
+            disabled={!!exportBusy || !exportConfig?.onExportPdf}
+            onClick={() => handleScreenExport('pdf')}
+            title={`In / Tải PDF · ${exportConfig?.title || pageMeta.title}`}
+          >
+            <Icon.Download /> {exportBusy === 'pdf' ? 'Đang tạo...' : 'In / Tải PDF'}
           </button>
           <button type="button" className="vc-top-btn" onClick={() => onOpenXml(0)}>
-            <Icon.Xml /> XML TT78
+            <Icon.Xml /> XML TT78 / Hilo
           </button>
           <button type="button" className="vc-top-btn" onClick={onOpenCmd}>
             <Icon.Search /> <span className="vc-kbd">Ctrl+K</span>
           </button>
+          <button
+            type="button"
+            className="vc-top-btn"
+            onClick={() => (session?.authenticated ? setSessionModalOpen(true) : onStartSsoLogin())}
+          >
+            {session?.authenticated
+              ? `${session.tenant ? `[${session.tenant}] ` : ''}${session.name || session.email || 'Tài khoản'}`
+              : 'Đăng nhập MiniSSO'}
+          </button>
+          {session?.authenticated ? (
+            <button type="button" className="vc-top-btn" onClick={onLogout}>
+              Đăng xuất
+            </button>
+          ) : (
+            <a href={ssoRegisterUrl} className="vc-top-btn">
+              Đăng ký
+            </a>
+          )}
         </div>
       </header>
 
@@ -257,6 +300,7 @@ function ShellLayout({
                       key={i}
                       className="vc-sublink"
                       onClick={() => {
+                        setMobileNavOpen(false)
                         if (it.action === 'newEntry') onOpenNewEntry()
                         else if (it.action === 'newSale') onOpenSale()
                         else if (it.action === 'openXml') onOpenXml(0)
@@ -269,6 +313,7 @@ function ShellLayout({
                       key={it.to}
                       to={it.to}
                       className={() => `vc-sublink ${isSubLinkActive(it.to, loc) ? 'active' : ''}`}
+                      onClick={() => setMobileNavOpen(false)}
                     >
                       <m.icon /> <span>{it.label}</span>
                     </NavLink>
@@ -278,14 +323,16 @@ function ShellLayout({
             ))}
           </nav>
           <div className="vc-sidebar-foot">
+            <a href={ssoPortalUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--brand)', fontWeight: 600, textDecoration: 'none' }}>
+              ← Cổng 39 App
+            </a>
             <button
               type="button"
               className="btn xs ghost"
               onClick={() => { onOpenConsent(); setMobileNavOpen(false) }}
             >
-              NĐ 13/2023
+              Quyền riêng tư (NĐ 13)
             </button>
-            <span className="badge primary">{org?.accountingRegime || 'TT133'}</span>
           </div>
         </aside>
 
@@ -296,9 +343,7 @@ function ShellLayout({
             </div>
             <div className="row">
               {cacheHdr && <span className={`badge ${cacheHdr === 'HIT' ? 'success' : 'secondary'}`}>Cache: {cacheHdr}</span>}
-              <button type="button" className="btn ghost sm" onClick={() => onDownload(() => api.exportLedgerXlsx())}><Icon.Download /> Xuất Excel (.xlsx)</button>
-              <button type="button" className="btn ghost sm" onClick={() => onDownload(() => api.exportReportsPdf())}><Icon.Download /> In / Tải PDF</button>
-              <button type="button" className="btn ghost sm" onClick={() => onOpenXml(0)}><Icon.Xml /> XML TT78 / Hilo</button>
+              <span className="badge primary">{org?.accountingRegime || 'TT133'}</span>
               <button type="button" className="btn ghost sm" onClick={onOpenSale}>+ Ghi doanh thu</button>
               <button type="button" className="btn sm" onClick={onOpenNewEntry}><Icon.Plus /> Định khoản mới</button>
             </div>
@@ -310,16 +355,76 @@ function ShellLayout({
           </div>
         </main>
       </div>
+
+      {sessionModalOpen && (
+        <Modal
+          title="Tài khoản & Tổ chức (MiniSSO Tập trung)"
+          small
+          onClose={() => setSessionModalOpen(false)}
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn danger sm"
+                onClick={() => {
+                  setSessionModalOpen(false)
+                  onLogout()
+                }}
+              >
+                Đăng xuất SSO
+              </button>
+              <button
+                type="button"
+                className="btn ghost sm"
+                onClick={() => {
+                  setSessionModalOpen(false)
+                  onOpenConsent()
+                }}
+              >
+                Quyền riêng tư NĐ 13
+              </button>
+              <a
+                href={`${ssoAuthority}/privacy-consent`}
+                target="_blank"
+                rel="noreferrer"
+                className="btn ghost sm"
+                style={{ textDecoration: 'none' }}
+              >
+                Quản trị tài khoản SSO
+              </a>
+            </>
+          }
+        >
+          <div className="dl">
+            <div className="dl-item"><span className="k">Tổ chức (Tenant)</span><span className="v"><b>{session?.tenant || 'VinaCore'}</b></span></div>
+            <div className="dl-item"><span className="k">Người dùng</span><span className="v">{session?.name || '—'}</span></div>
+            <div className="dl-item"><span className="k">Email</span><span className="v">{session?.email || '—'}</span></div>
+            <div className="dl-item"><span className="k">Vai trò</span><span className="v mono">{(session?.roles || []).join(', ') || 'User'}</span></div>
+          </div>
+        </Modal>
+      )}
     </div>
   )
 }
 
-export default function App() {
+function AppInner() {
   const nav = useNavigate()
   const [org, setOrg] = useState(null)
   const [cacheHdr, setCacheHdr] = useState(null)
   const [globalMsg, setGlobalMsg] = useState(null)
   const [refreshKey, setRefreshKey] = useState(0)
+  const [session, setSession] = useState({
+    authenticated: false,
+    checked: false,
+    name: null,
+    email: null,
+    tenant: null,
+    roles: [],
+    ssoAuthority: 'https://minisso.onrender.com',
+    ssoLoginUrl: '/api/auth/sso/login',
+    ssoRegisterUrl: 'https://minisso.onrender.com/register',
+    ssoPortalUrl: 'https://minisso.onrender.com/portal'
+  })
 
   const [entryDrawerId, setEntryDrawerId] = useState(null)
   const [ledgerCode, setLedgerCode] = useState(null)
@@ -335,6 +440,47 @@ export default function App() {
   const [consentErr, setConsentErr] = useState('')
   const [consentDone, setConsentDone] = useState('')
   const [consentBusy, setConsentBusy] = useState(false)
+
+  const startSsoLogin = useCallback(() => {
+    const returnTo = `${window.location.pathname}${window.location.search}`
+    const base = session?.ssoLoginUrl || '/api/auth/sso/login'
+    window.location.assign(`${base}?returnTo=${encodeURIComponent(returnTo)}`)
+  }, [session?.ssoLoginUrl])
+
+  const fetchSession = useCallback(async () => {
+    try {
+      const r = await fetch('/api/auth/session', { credentials: 'same-origin' })
+      if (r.ok) {
+        const data = await r.json()
+        setSession(prev => ({ ...prev, ...data, checked: true }))
+        return
+      }
+    } catch {}
+    setSession(prev => ({ ...prev, checked: true }))
+  }, [])
+
+  const handleLogout = async () => {
+    let ssoLogoutUrl = null
+    try {
+      const res = await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' })
+      const data = await res.json().catch(() => ({}))
+      ssoLogoutUrl = data?.ssoLogoutUrl || null
+    } catch {}
+    setSession(prev => ({ ...prev, authenticated: false, checked: true, name: null, email: null, tenant: null, roles: [] }))
+    if (ssoLogoutUrl) window.location.assign(ssoLogoutUrl)
+  }
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const ssoErr = params.get('sso_error')
+    if (ssoErr) {
+      setGlobalMsg({ ok: false, text: `Đăng nhập tập trung MiniSSO chưa hoàn tất (${ssoErr}). Vui lòng thử lại.` })
+      params.delete('sso_error')
+      const clean = `${window.location.pathname}${params.toString() ? `?${params}` : ''}`
+      window.history.replaceState({}, '', clean)
+    }
+    fetchSession()
+  }, [fetchSession])
 
   const handleSaveConsent = async (e) => {
     e.preventDefault()
@@ -409,10 +555,13 @@ export default function App() {
               cacheHdr={cacheHdr}
               globalMsg={globalMsg}
               clearMsg={() => setGlobalMsg(null)}
+              setFlashMsg={setGlobalMsg}
+              session={session}
+              onStartSsoLogin={startSsoLogin}
+              onLogout={handleLogout}
               onOpenNewEntry={() => setShowNewEntry(true)}
               onOpenSale={() => setShowNewSale(true)}
               onOpenXml={(id) => setXmlInvoiceId(id || 0)}
-              onDownload={onDownload}
               onOpenCmd={() => setShowCmd(true)}
               onOpenConsent={() => { setConsentErr(''); setConsentDone(''); setShowConsent(true) }}
             />
@@ -517,40 +666,39 @@ export default function App() {
       />
 
       {showConsent ? (
-        <div className="vc-modal-backdrop" role="dialog" aria-modal="true" aria-label="Đồng thuận Dữ liệu Cá nhân NĐ 13/2023" onClick={() => setShowConsent(false)}>
-          <div className="vc-modal" onClick={e => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-              <h3 style={{ margin: 0, fontSize: 17, color: '#0f172a' }}>
-                Quyền riêng tư &amp; Đồng thuận NĐ 13/2023/NĐ-CP
-              </h3>
-              <button type="button" className="btn xs ghost" onClick={() => setShowConsent(false)}>Đóng</button>
-            </div>
-            <p className="muted" style={{ marginTop: 0 }}>
-              Thiết lập đồng thuận lưu trữ thông tin tài khoản Kế toán và lịch sử hội thoại AccountingCopilot.
-            </p>
-            <form onSubmit={handleSaveConsent}>
-              <VinaConsentCheckbox
-                consentProfileAndLogin={consentState.consentProfileAndLogin}
-                consentPreferencesAndAiHistory={consentState.consentPreferencesAndAiHistory}
-                onChange={setConsentState}
-                showError={Boolean(consentErr)}
-              />
-              {consentErr ? <div className="flash err" style={{ marginTop: 10 }}>{consentErr}</div> : null}
-              {consentDone ? <div className="flash ok" style={{ marginTop: 10 }}>{consentDone}</div> : null}
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
-                <button type="button" className="btn ghost" onClick={() => setShowConsent(false)}>Đóng</button>
-                <button type="submit" className="btn" disabled={consentBusy || !consentState.consentProfileAndLogin}>
-                  {consentBusy ? 'Đang lưu...' : 'Xác nhận Đồng thuận'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <Modal
+          title="Quyền riêng tư & Đồng thuận NĐ 13/2023/NĐ-CP (Tùy chọn)"
+          onClose={() => setShowConsent(false)}
+          footer={
+            <>
+              <button type="button" className="btn ghost" onClick={() => setShowConsent(false)}>Đóng</button>
+              <button type="submit" form="acc-consent-form" className="btn" disabled={consentBusy || !consentState.consentProfileAndLogin}>
+                {consentBusy ? 'Đang lưu...' : 'Xác nhận Đồng thuận'}
+              </button>
+            </>
+          }
+        >
+          <p className="muted" style={{ marginTop: 0 }}>
+            Thiết lập đồng thuận lưu trữ thông tin tài khoản Kế toán và lịch sử hội thoại AccountingCopilot.
+          </p>
+          <form id="acc-consent-form" onSubmit={handleSaveConsent}>
+            <VinaConsentCheckbox
+              consentProfileAndLogin={consentState.consentProfileAndLogin}
+              consentPreferencesAndAiHistory={consentState.consentPreferencesAndAiHistory}
+              onChange={setConsentState}
+              showError={Boolean(consentErr)}
+            />
+            {consentErr ? <div className="flash err" style={{ marginTop: 10 }}>{consentErr}</div> : null}
+            {consentDone ? <div className="flash ok" style={{ marginTop: 10 }}>{consentDone}</div> : null}
+          </form>
+        </Modal>
       ) : null}
 
       <VinaCopilotDrawer
+        key={session?.email || 'guest'}
         botName="AccountingCopilot"
-        roleLabel="Kế toán tổng hợp & Kế toán trưởng"
+        ssoLoginUrl="/api/auth/sso/login"
+        roleLabel={(session?.roles && session.roles.join(', ')) || 'Kế toán tổng hợp & Kế toán trưởng'}
         providerLabel="Gemini 3.5 Flash"
         suggestedPrompts={[
           'Kiểm tra số dư tài khoản 111 112 131 331 511',
@@ -562,5 +710,13 @@ export default function App() {
         onActionConfirmed={() => setRefreshKey(k => k + 1)}
       />
     </>
+  )
+}
+
+export default function App() {
+  return (
+    <VinaPageExportProvider>
+      <AppInner />
+    </VinaPageExportProvider>
   )
 }

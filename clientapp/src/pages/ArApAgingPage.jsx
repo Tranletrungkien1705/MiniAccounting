@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { api, fmtDate, fmtMoney } from '../api'
 import { Flash, Icon, Modal, PaginationBar, paginateClient } from '../components/UiKit'
+import { useVinaPageExport } from '../vinacore-ui/components/VinaPageExportContext'
 
 const INV_STATUS_VI = {
   Draft: { text: 'Nháp (Draft)', css: 'secondary' },
@@ -121,6 +122,38 @@ export function ArApAgingPage({ onOpenXml, onDownload }) {
 
   const agingPaged = paginateClient(aging?.invoices || [], agingPage, agingPageSize)
 
+  const exportInvoices = async (exportFmt) => {
+    const res = await api.invoices({ kind, status, search: q, page: 1, pageSize: 500 })
+    const rows = (res.data?.items || []).map(i => {
+      const remain = i.remainingAmount ?? Math.max(0, i.totalAmount - i.paidAmount)
+      return [
+        i.invoiceNo,
+        i.invoiceKind,
+        i.partnerName,
+        i.partnerTaxCode || '—',
+        fmtDate(i.invoiceDate),
+        fmtDate(i.dueDate),
+        Number(i.totalAmount || 0),
+        Number(i.paidAmount || 0),
+        Number(remain || 0),
+        INV_STATUS_VI[i.status]?.text || i.status
+      ]
+    })
+    return api.exportCurrentTable(
+      exportFmt,
+      'Bảng kê Hóa đơn Công nợ AR/AP',
+      ['Số HĐ', 'Loại', 'Đối tác', 'MST', 'Ngày HĐ', 'Hạn TT', 'Tổng tiền', 'Đã TT', 'Còn lại', 'Trạng thái'],
+      rows,
+      'bang-ke-hoa-don-cong-no'
+    )
+  }
+
+  useVinaPageExport({
+    title: tab === 'aging' ? `Phân tích Tuổi nợ (${agingKind})` : 'Bảng kê Hóa đơn Công nợ AR/AP',
+    onExportExcel: () => (tab === 'aging' ? api.exportAgingXlsx({ kind: agingKind }) : exportInvoices('xlsx')),
+    onExportPdf: () => (tab === 'aging' ? api.exportAgingPdf({ kind: agingKind }) : exportInvoices('pdf'))
+  }, [tab, agingKind, kind, status, q])
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div className="card" style={{ paddingBottom: 14 }}>
@@ -130,8 +163,6 @@ export function ArApAgingPage({ onOpenXml, onDownload }) {
             <div className="muted">Lập hóa đơn, phát hành vào sổ cái, khớp phiếu thu/chi và kiểm tra tuổi nợ 5 nhóm quá hạn</div>
           </div>
           <div className="row">
-            <button type="button" className="btn ghost sm" onClick={() => onDownload(() => api.exportAgingXlsx({ kind: tab === 'aging' ? agingKind : (kind || 'AR') }))}><Icon.Download /> Xuất Excel (.xlsx)</button>
-            <button type="button" className="btn ghost sm" onClick={() => onDownload(() => api.exportAgingPdf({ kind: tab === 'aging' ? agingKind : (kind || 'AR') }))}><Icon.Download /> In / Tải PDF</button>
             <button type="button" className="btn ghost sm" onClick={() => onOpenXml(0)}><Icon.Xml /> XML TT78 / Hilo</button>
             <button type="button" className="btn sm" onClick={() => setShowCreate(true)}><Icon.Plus /> Lập Hóa đơn AR/AP</button>
           </div>

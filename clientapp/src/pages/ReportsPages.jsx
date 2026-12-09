@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { api, fmtMoney } from '../api'
 import { ACC_TYPE_VI, Flash, Icon, PaginationBar, downloadCsv, paginateClient } from '../components/UiKit'
+import { useVinaPageExport } from '../vinacore-ui/components/VinaPageExportContext'
 
 export function TrialBalancePage({ onSelectAccount, onDownload }) {
   const [rows, setRows] = useState([])
@@ -13,6 +14,12 @@ export function TrialBalancePage({ onSelectAccount, onDownload }) {
   const load = () => api.trialBalance({ from, to }).then(r => setRows(r.data || []))
   useEffect(() => { load() }, [from, to])
 
+  useVinaPageExport({
+    title: 'Báo cáo Tài chính B02-DN & B01-DN',
+    onExportExcel: () => api.exportLedgerXlsx({ from, to }),
+    onExportPdf: () => api.exportReportsPdf({ from, to })
+  }, [from, to])
+
   const filtered = rows.filter(r => !q.trim() || `${r.code} ${r.name}`.toLowerCase().includes(q.trim().toLowerCase()))
   const { slice, total, safePage } = paginateClient(filtered, page, pageSize)
 
@@ -22,6 +29,30 @@ export function TrialBalancePage({ onSelectAccount, onDownload }) {
   const sumCr = filtered.reduce((s, r) => s + (r.credit || 0), 0)
   const sumClDr = filtered.reduce((s, r) => s + (r.closingDebit || 0), 0)
   const sumClCr = filtered.reduce((s, r) => s + (r.closingCredit || 0), 0)
+
+  const exportTrial = (kind) => api.exportCurrentTable(
+    kind,
+    'Bảng Cân đối Số phát sinh 6 cột',
+    ['Mã TK', 'Tên tài khoản', 'Loại TK', 'Đầu kỳ Nợ', 'Đầu kỳ Có', 'PS Nợ', 'PS Có', 'Cuối kỳ Nợ', 'Cuối kỳ Có'],
+    filtered.map(r => [
+      r.code,
+      r.name,
+      (ACC_TYPE_VI[r.type] || { text: r.type }).text,
+      Number(r.openingDebit || 0),
+      Number(r.openingCredit || 0),
+      Number(r.debit || 0),
+      Number(r.credit || 0),
+      Number(r.closingDebit || 0),
+      Number(r.closingCredit || 0)
+    ]),
+    'can-doi-phat-sinh-6-cot'
+  )
+
+  useVinaPageExport({
+    title: 'Bảng Cân đối Số phát sinh 6 cột',
+    onExportExcel: () => exportTrial('xlsx'),
+    onExportPdf: () => exportTrial('pdf')
+  }, [filtered])
 
   return (
     <div className="card" style={{ padding: 0 }}>
@@ -34,8 +65,6 @@ export function TrialBalancePage({ onSelectAccount, onDownload }) {
           <span className={`badge ${sumDr === sumCr && sumClDr === sumClCr ? 'success' : 'danger'}`}>
             {sumDr === sumCr && sumClDr === sumClCr ? 'Cân đối 100% Nợ = Có' : 'Lệch cân đối'}
           </span>
-          <button type="button" className="btn ghost sm" onClick={() => onDownload(() => api.exportLedgerXlsx({ from, to }))}><Icon.Download /> Xuất Excel (.xlsx)</button>
-          <button type="button" className="btn ghost sm" onClick={() => onDownload(() => api.exportReportsPdf({ from, to }))}><Icon.Download /> In / Tải PDF</button>
           <button type="button" className="btn ghost sm" onClick={() => downloadCsv('can-doi-phat-sinh-6cot.csv', ['MaTK', 'TenTK', 'DauNo', 'DauCo', 'PSNo', 'PSCo', 'CuoiNo', 'CuoiCo'], filtered.map(r => [r.code, r.name, r.openingDebit, r.openingCredit, r.debit, r.credit, r.closingDebit, r.closingCredit]))}>CSV</button>
         </div>
       </div>
@@ -110,6 +139,12 @@ export function FinancialReportsPage({ onSelectAccount, onDownload }) {
   }
   useEffect(() => { load() }, [from, to])
 
+  useVinaPageExport({
+    title: 'Báo cáo Tài chính B02-DN & B01-DN',
+    onExportExcel: () => api.exportLedgerXlsx({ from, to }),
+    onExportPdf: () => api.exportReportsPdf({ from, to })
+  }, [from, to])
+
   const close = async () => {
     try {
       await api.closing(periodId ? Number(periodId) : undefined)
@@ -126,8 +161,6 @@ export function FinancialReportsPage({ onSelectAccount, onDownload }) {
           <div className="muted">Đã bao gồm đầy đủ TK 641 (Chi phí bán hàng) &amp; TK 8211 (Thuế TNDN) khớp 100% giữa KQKD và CĐKT</div>
         </div>
         <div className="row">
-          <button type="button" className="btn ghost sm" onClick={() => onDownload(() => api.exportLedgerXlsx({ from, to }))}><Icon.Download /> Xuất Excel (.xlsx)</button>
-          <button type="button" className="btn ghost sm" onClick={() => onDownload(() => api.exportReportsPdf({ from, to }))}><Icon.Download /> In / Tải PDF</button>
           <button type="button" className="btn sm" onClick={close}>Kết chuyển cuối kỳ (911 → 421)</button>
         </div>
       </div>
