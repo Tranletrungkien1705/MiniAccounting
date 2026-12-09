@@ -95,7 +95,14 @@ public sealed class CopilotAndConsentTests
         Assert.Equal("check_period_close_status", periodJson.GetProperty("toolExecuted").GetString());
         Assert.Equal(9, periodJson.GetProperty("table").GetProperty("rows").GetArrayLength());
 
-        var beforeDash = await http.GetFromJsonAsync<JsonElement>("/api/v1/dashboard");
+        // Anonymous business API MUST be blocked with 401
+        var anonDashResp = await http.GetAsync("/api/v1/dashboard");
+        Assert.Equal(HttpStatusCode.Unauthorized, anonDashResp.StatusCode);
+
+        using var authHttp = new HttpClient { BaseAddress = host.BaseAddress };
+        authHttp.DefaultRequestHeaders.Add("X-Api-Key", MiniAccounting.Data.TenantContext.DefaultApiKey);
+
+        var beforeDash = await authHttp.GetFromJsonAsync<JsonElement>("/api/v1/dashboard");
         var entriesBefore = beforeDash.GetProperty("entries").GetInt32();
 
         // Mutation: create_journal_entry_draft -> MUST pause for Confirm Card
@@ -116,7 +123,7 @@ public sealed class CopilotAndConsentTests
         var entryNo = confirmJson.GetProperty("entityCode").GetString();
         Assert.False(string.IsNullOrWhiteSpace(entryNo));
 
-        var afterDash = await http.GetFromJsonAsync<JsonElement>("/api/v1/dashboard");
+        var afterDash = await authHttp.GetFromJsonAsync<JsonElement>("/api/v1/dashboard");
         Assert.Equal(entriesBefore + 1, afterDash.GetProperty("entries").GetInt32());
 
         // RBAC enforcement: Guest role denied with 403 Forbidden

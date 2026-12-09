@@ -35,7 +35,7 @@ builder.Services.AddScoped<IEnterpriseModulesService, EnterpriseModulesService>(
 builder.Services.AddScoped<IExportService, ExportService>();
 builder.Services.AddHttpClient();
 var ssoAuthority = Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "https://minisso.onrender.com";
-var ssoClientSecret = Environment.GetEnvironmentVariable("SSO_CLIENT_SECRET") ?? "service-secret-demo";
+var ssoClientSecret = Environment.GetEnvironmentVariable("SSO_CLIENT_SECRET");
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o =>
 {
     o.Authority = ssoAuthority;
@@ -59,7 +59,46 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
         }
     };
 });
-builder.Services.AddAuthorization();
+static bool IsAnonymousPath(PathString p)
+{
+    var s = p.Value ?? "/";
+    if (!s.StartsWith("/api/", StringComparison.OrdinalIgnoreCase) && !s.Equals("/api", StringComparison.OrdinalIgnoreCase)) return true; // static / SPA fallback
+    return s.StartsWith("/api/auth/", StringComparison.OrdinalIgnoreCase)
+        || s.StartsWith("/api/v1/auth/", StringComparison.OrdinalIgnoreCase)
+        || s.Equals("/api/auth", StringComparison.OrdinalIgnoreCase)
+        || s.Equals("/api/v1/auth", StringComparison.OrdinalIgnoreCase)
+        || s.StartsWith("/api/v1/consent/", StringComparison.OrdinalIgnoreCase)
+        || s.Equals("/api/v1/consent", StringComparison.OrdinalIgnoreCase)
+        || s.StartsWith("/api/v1/copilot/", StringComparison.OrdinalIgnoreCase)
+        || s.Equals("/api/v1/copilot", StringComparison.OrdinalIgnoreCase);
+}
+static bool IsAnonymousHttp(HttpContext c)
+{
+    var s = c.Request.Path.Value ?? "/";
+    return s.Equals("/health", StringComparison.OrdinalIgnoreCase)
+        || s.Equals("/healthz", StringComparison.OrdinalIgnoreCase)
+        || IsAnonymousPath(c.Request.Path);
+}
+var securedPolicy = new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder()
+    .RequireAssertion(ac =>
+    {
+        if (ac.User.Identity?.IsAuthenticated == true) return true;
+        var http = ac.Resource as HttpContext
+            ?? (ac.Resource as Microsoft.AspNetCore.Mvc.Filters.AuthorizationFilterContext)?.HttpContext;
+        if (http == null) return false;
+        if (http.Items.TryGetValue("ApiKeyOrgVerified", out var v) && v is true) return true;
+        return IsAnonymousHttp(http);
+    }).Build();
+builder.Services.AddAuthorization(o => { o.FallbackPolicy = securedPolicy; });
+builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
+    .SetIsOriginAllowed(origin =>
+    {
+        if (!Uri.TryCreate(origin, UriKind.Absolute, out var u)) return false;
+        return u.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+            || u.Host.Equals("127.0.0.1")
+            || u.Host.EndsWith(".onrender.com", StringComparison.OrdinalIgnoreCase);
+    })
+    .AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
 builder.Services.AddSingleton<IVinaCopilotTool, CheckAccountBalanceTool>();
 builder.Services.AddSingleton<IVinaCopilotTool, GetFinancialKpiSummaryTool>();
 builder.Services.AddSingleton<IVinaCopilotTool, CreateJournalEntryDraftTool>();
@@ -85,7 +124,7 @@ builder.Services.AddVinaCorePlatform(opts =>
         SystemInstruction: "Bạn là AccountingCopilot — trợ lý AI nghiệp vụ Kế toán Tổng hợp & Kế toán trưởng (MiniAccounting) vận hành trên mô hình Gemini 3.5 Flash. Luôn đối chiếu số liệu từ Bảng cân đối phát sinh, B02-DN, VAT và yêu cầu Thẻ Xác Nhận trước khi ghi bút toán nháp.");
 });
 builder.Services.AddFleetObs();
-builder.Services.AddControllers();
+builder.Services.AddControllers(o => o.Filters.Add(new Microsoft.AspNetCore.Mvc.Authorization.AuthorizeFilter(securedPolicy)));
 
 var app = builder.Build();
 
@@ -117,10 +156,10 @@ app.UseForwardedHeaders(fwdOptions);
 
 app.UseFleetObs();
 FleetObs.ReportLicense(ssoAuthority, "miniaccounting");
+app.UseCors();
 app.UseAuthentication();
-app.UseAuthorization();
 
-// Multi-tenant: X-Api-Key -> OrgId
+// Multi-tenant: X-Api-Key -> OrgId (must run before authorization)
 app.Use(async (ctx, next) =>
 {
     var key = ctx.Request.Headers["X-Api-Key"].FirstOrDefault();
@@ -129,10 +168,21 @@ app.Use(async (ctx, next) =>
         using var lookup = app.Services.CreateScope();
         var ldb = lookup.ServiceProvider.GetRequiredService<AppDbContext>();
         var org = await ldb.Orgs.FirstOrDefaultAsync(o => o.ApiKey == key);
-        if (org != null) ctx.RequestServices.GetRequiredService<ITenantContext>().OrgId = org.Id;
+        if (org != null)
+        {
+            ctx.RequestServices.GetRequiredService<ITenantContext>().OrgId = org.Id;
+            ctx.Items["ApiKeyOrgVerified"] = true;
+        }
+        else if (ctx.Request.Path.StartsWithSegments("/api") && !IsAnonymousPath(ctx.Request.Path))
+        {
+            ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            await ctx.Response.WriteAsJsonAsync(new { error = "Invalid X-Api-Key" });
+            return;
+        }
     }
     await next();
 });
+app.UseAuthorization();
 
 app.Use(async (ctx, next) =>
 {
@@ -180,7 +230,7 @@ app.MapGet("/api/whoami", (ClaimsPrincipal u) => Results.Ok(new
 app.MapVinaSsoAuthEndpoints(o =>
 {
     o.Authority = ssoAuthority;
-    o.LegacyPasswordClientSecret = ssoClientSecret;
+    if (!string.IsNullOrWhiteSpace(ssoClientSecret)) o.LegacyPasswordClientSecret = ssoClientSecret;
 });
 app.UseVinaCorePlatform();
 app.MapFallbackToFile("index.html");
