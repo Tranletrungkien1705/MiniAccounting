@@ -124,7 +124,11 @@ builder.Services.AddVinaCorePlatform(opts =>
         SystemInstruction: "Bạn là AccountingCopilot — trợ lý AI nghiệp vụ Kế toán Tổng hợp & Kế toán trưởng (MiniAccounting) vận hành trên mô hình Gemini 3.5 Flash. Luôn đối chiếu số liệu từ Bảng cân đối phát sinh, B02-DN, VAT và yêu cầu Thẻ Xác Nhận trước khi ghi bút toán nháp.");
 });
 builder.Services.AddFleetObs();
-builder.Services.AddControllers(o => o.Filters.Add(new Microsoft.AspNetCore.Mvc.Authorization.AuthorizeFilter(securedPolicy)));
+builder.Services.AddControllers(o =>
+{
+    o.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true;
+    o.Filters.Add(new Microsoft.AspNetCore.Mvc.Authorization.AuthorizeFilter(securedPolicy));
+});
 
 var app = builder.Build();
 

@@ -95,7 +95,7 @@ export function ArApAgingPage({ onOpenXml, onDownload }) {
   const submitMatch = async () => {
     if (!matchInv) return
     try {
-      const r = await api.matchPayment(matchInv.id, { ...payForm, amount: Number(payForm.amount) })
+      const r = await api.matchPayment(matchInv.id, { ...payForm, amount: Number(payForm.amount), paymentDate: payForm.paymentDate || null })
       setMatchInv(null)
       setMsg({ ok: true, text: `Đã khớp thanh toán ${r.data.allocation.allocationNo} · Đã ghi sổ kế toán.` })
       loadInvoices()
