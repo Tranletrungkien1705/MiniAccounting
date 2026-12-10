@@ -45,38 +45,37 @@ body {
 
 /* 56px Solid Brand Topbar */
 .vc-topbar {
-  height: 56px; background: var(--brand); color: #fff;
+  height: 56px; background: #ffffff; color: #0e223d; border-bottom: 1px solid #e2e8f0;
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
   padding: 0 16px; position: sticky; top: 0; z-index: 40;
-  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.14);
 }
-.vc-brand { display: flex; align-items: center; gap: 9px; text-decoration: none; color: #fff; flex-shrink: 0; cursor: pointer; }
+.vc-brand { display: flex; align-items: center; gap: 9px; text-decoration: none; color: #0e223d; flex-shrink: 0; cursor: pointer; }
 .vc-brand-mark {
-  width: 32px; height: 32px; border-radius: 9px; background: rgba(255,255,255,0.16);
-  border: 1px solid rgba(255,255,255,0.28); display: grid; place-items: center; color: #fff;
+  width: 32px; height: 32px; border-radius: 9px; background: #00703c;
+  border: 1px solid #00703c; display: grid; place-items: center; color: #fff;
 }
 .vc-brand-name { font-size: 14.5px; font-weight: 800; letter-spacing: -0.01em; line-height: 1.15; }
-.vc-brand-sub { font-size: 10px; color: rgba(255,255,255,0.78); font-weight: 500; }
+.vc-brand-sub { font-size: 10px; color: #64748b; font-weight: 500; }
 
 .vc-top-context { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; padding: 0 10px; overflow: hidden; }
-.vc-top-crumb-group { font-size: 12px; color: rgba(255,255,255,0.75); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.vc-top-crumb-sep { color: rgba(255,255,255,0.45); }
-.vc-top-crumb-page { font-size: 13px; color: #fff; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vc-top-crumb-group { font-size: 12px; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vc-top-crumb-sep { color: #94a3b8; }
+.vc-top-crumb-page { font-size: 13px; color: #0e223d; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .vc-top-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .vc-top-btn {
   display: inline-flex; align-items: center; gap: 5px; padding: 6px 10px;
-  border-radius: 8px; border: 1px solid rgba(255,255,255,0.26); background: rgba(255,255,255,0.12);
-  color: #fff; font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+  border-radius: 8px; border: 1px solid #e2e8f0; background: #fff;
+  color: #0e223d; font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
   text-decoration: none; transition: background .14s; white-space: nowrap; flex-shrink: 0;
 }
-.vc-top-btn:hover:not(:disabled) { background: rgba(255,255,255,0.22); }
+.vc-top-btn:hover:not(:disabled) { background: #f0fdf4; border-color: #00703c; color: #00703c; }
 .vc-top-btn:disabled { opacity: 0.55; cursor: not-allowed; }
-.vc-top-btn.export { background: rgba(255,255,255,0.96); color: var(--brand); border-color: #fff; font-weight: 700; }
-.vc-top-btn.export:hover:not(:disabled) { background: #eff6ff; }
-.vc-top-btn.solid { background: #fff; color: var(--brand); border-color: #fff; }
-.vc-top-btn.solid:hover:not(:disabled) { background: #f8fafc; }
-.vc-kbd { font-family: 'JetBrains Mono', monospace; font-size: 10px; padding: 1px 5px; border-radius: 4px; background: rgba(0,0,0,0.24); color: #fff; }
+.vc-top-btn.export { background: #00703c; color: #fff; border-color: #00703c; font-weight: 700; }
+.vc-top-btn.export:hover:not(:disabled) { background: #005a30; color: #fff; }
+.vc-top-btn.solid { background: #00703c; color: #fff; border-color: #00703c; }
+.vc-top-btn.solid:hover:not(:disabled) { background: #005a30; color: #fff; }
+.vc-kbd { font-family: 'JetBrains Mono', monospace; font-size: 10px; padding: 1px 5px; border-radius: 4px; background: #eef2f6; color: #0e223d; }
 
 /* Body + Light White Collapsible Sub-Sidebar */
 .vc-body { display: flex; flex: 1; min-height: calc(100vh - 56px); }
@@ -326,7 +325,7 @@ tfoot td { padding: 10px 12px; background: #f8fafc; border-top: 1px solid var(--
     order: 3;
     flex: 1 0 100%;
     padding: 4px 0 0;
-    border-top: 1px solid rgba(255, 255, 255, 0.16);
+    border-top: 1px solid #e2e8f0;
   }
   .vc-top-right {
     margin-left: auto;
@@ -363,3 +362,8 @@ tfoot td { padding: 10px 12px; background: #f8fafc; border-top: 1px solid var(--
     font-size: 16px;
   }
 }
+
+/* SkyCS topbar: Rail 58px + shell */
+.acc-root { display: flex; min-height: 100vh; width: 100%; }
+.acc-root > .vc-shell { flex: 1; min-width: 0; }
+.vc-topbar .vc-hamburger-btn { color: #0e223d; background: #fff; border: 1px solid #e2e8f0; }

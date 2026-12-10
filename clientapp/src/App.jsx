@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { Routes, Route, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api } from './api'
 import { Flash, Icon, Modal, XmlTt78Modal } from './components/UiKit'
+import { VinaAppRail } from './vinacore-ui/index.js'
 import { VinaCopilotDrawer } from './vinacore-ui/components/VinaCopilotDrawer'
 import { VinaConsentCheckbox, submitVinaConsent, validateVinaConsentState } from './vinacore-ui/components/VinaConsentCheckbox'
 import { VinaPageExportProvider, useVinaPageExportContext } from './vinacore-ui/components/VinaPageExportContext'
@@ -204,6 +205,8 @@ function ShellLayout({
   const ssoPortalUrl = session?.ssoPortalUrl || `${ssoAuthority}/portal`
 
   return (
+    <div className="acc-root">
+    <VinaAppRail activeKey="INVOICE" />
     <div className="vc-shell">
       <header className="vc-topbar">
         <button
@@ -419,6 +422,7 @@ function ShellLayout({
           </div>
         </Modal>
       )}
+    </div>
     </div>
   )
 }
