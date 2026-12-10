@@ -34,7 +34,8 @@ builder.Services.AddScoped<IAccountingService, AccountingService>();
 builder.Services.AddScoped<IEnterpriseModulesService, EnterpriseModulesService>();
 builder.Services.AddScoped<IExportService, ExportService>();
 builder.Services.AddHttpClient();
-var ssoAuthority = Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "https://minisso.onrender.com";
+var ssoAuthority = Environment.GetEnvironmentVariable("SSO_AUTHORITY")
+    ?? throw new InvalidOperationException("Missing required environment variable SSO_AUTHORITY (MiniSSO base URL).");
 var ssoClientSecret = Environment.GetEnvironmentVariable("SSO_CLIENT_SECRET");
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o =>
 {

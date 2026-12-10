@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { Routes, Route, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api } from './api'
 import { Flash, Icon, Modal, XmlTt78Modal } from './components/UiKit'
-import { VinaAppRail } from './vinacore-ui/index.js'
+import { VinaAppRail, VinaLanguageSwitcher } from './vinacore-ui/index.js'
 import { VinaCopilotDrawer } from './vinacore-ui/components/VinaCopilotDrawer'
 import { VinaConsentCheckbox, submitVinaConsent, validateVinaConsentState } from './vinacore-ui/components/VinaConsentCheckbox'
 import { VinaPageExportProvider, useVinaPageExportContext } from './vinacore-ui/components/VinaPageExportContext'
@@ -237,6 +237,7 @@ function ShellLayout({
         </div>
 
         <div className="vc-top-right">
+          <VinaLanguageSwitcher />
           <button type="button" className="vc-top-btn" onClick={onOpenCmd}>
             <Icon.Search /> <span className="vc-kbd">Ctrl+K</span>
           </button>
@@ -411,7 +412,7 @@ function ShellLayout({
           }
         >
           <div className="dl">
-            <div className="dl-item"><span className="k">Tổ chức (Tenant)</span><span className="v"><b>{session?.tenant || 'VinaCore'}</b></span></div>
+            <div className="dl-item"><span className="k">Đơn vị</span><span className="v"><b>{session?.tenant || 'VinaCore'}</b></span></div>
             <div className="dl-item"><span className="k">Người dùng</span><span className="v">{session?.name || '—'}</span></div>
             <div className="dl-item"><span className="k">Email</span><span className="v">{session?.email || '—'}</span></div>
             <div className="dl-item"><span className="k">Vai trò</span><span className="v mono">{(session?.roles || []).join(', ') || 'User'}</span></div>

@@ -5,6 +5,22 @@ namespace MiniAccounting.Data;
 
 public static class Seeder
 {
+    private static bool IsProduction() =>
+        string.Equals(Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"), "Production", StringComparison.OrdinalIgnoreCase);
+
+    private static bool DemoSeedAllowed() =>
+        !IsProduction() || Environment.GetEnvironmentVariable("SEED_DEMO_DATA") == "1";
+
+    /// <summary>Khóa API org mặc định: lấy từ DEFAULT_ORG_API_KEY; production không dùng khóa demo cố định (sinh ngẫu nhiên).</summary>
+    private static string ResolveDefaultApiKey()
+    {
+        var fromEnv = Environment.GetEnvironmentVariable("DEFAULT_ORG_API_KEY");
+        if (!string.IsNullOrWhiteSpace(fromEnv)) return fromEnv.Trim();
+        return IsProduction() && Environment.GetEnvironmentVariable("SEED_DEMO_DATA") != "1"
+            ? Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24)).ToLowerInvariant()
+            : TenantContext.DefaultApiKey;
+    }
+
     public static async Task SeedAsync(AppDbContext db)
     {
         await db.Database.EnsureCreatedAsync();
@@ -17,7 +33,7 @@ public static class Seeder
             {
                 Id = TenantContext.DefaultOrgId,
                 Name = "VinaCore Enterprise Accounting",
-                ApiKey = TenantContext.DefaultApiKey,
+                ApiKey = ResolveDefaultApiKey(),
                 TaxCode = "0101234567",
                 Address = "Tầng 6, Tòa nhà AC, Duy Tân, Cầu Giấy, Hà Nội",
                 AccountingRegime = "TT133",
@@ -27,6 +43,9 @@ public static class Seeder
         }
 
         await SeedChartForOrgAsync(db, TenantContext.DefaultOrgId);
+
+        // Không seed dữ liệu mẫu ở production (trừ khi bật SEED_DEMO_DATA=1).
+        if (!DemoSeedAllowed()) return;
 
         if (!await db.JournalEntries.IgnoreQueryFilters().AnyAsync(e => e.OrgId == TenantContext.DefaultOrgId))
         {
