@@ -265,15 +265,15 @@ export function ControlTowerPage({ onDownload }) {
     }
     return api.exportCurrentTable(
       kind,
-      'Control Tower Đối soát Sổ cái GL & Sub-ledger',
-      ['Mã kiểm soát', 'Phạm vi đối soát', 'Số dư Sổ cái (GL)', 'Phân hệ / TT78', 'Chênh lệch', 'Trạng thái', 'Diễn giải'],
+      'Trung tâm Đối soát Sổ cái & Sổ chi tiết',
+      ['Mã kiểm soát', 'Phạm vi đối soát', 'Số dư Sổ cái', 'Phân hệ / TT78', 'Chênh lệch', 'Trạng thái', 'Diễn giải'],
       (tower?.checks || []).map(c => [c.code, c.title, Number(c.glBalance || 0), Number(c.subLedgerBalance || 0), Number(c.variance || 0), c.status, c.detail]),
       'control-tower-doi-soat-gl'
     )
   }
 
   useVinaPageExport({
-    title: tab === 'taxes' ? 'Danh mục Mã Thuế suất' : tab === 'items' ? 'Danh mục Hàng hóa SKU' : tab === 'opening' ? 'Số dư Đầu kỳ' : tab === 'templates' ? 'Mẫu Định khoản Tự động' : 'Control Tower Đối soát GL',
+    title: tab === 'taxes' ? 'Danh mục Mã Thuế suất' : tab === 'items' ? 'Danh mục Hàng hóa SKU' : tab === 'opening' ? 'Số dư Đầu kỳ' : tab === 'templates' ? 'Mẫu Định khoản Tự động' : 'Trung tâm Đối soát Sổ cái',
     onExportExcel: () => exportControlTowerTab('xlsx'),
     onExportPdf: () => exportControlTowerTab('pdf')
   }, [tab, tower, taxCodes.items, items.items, openings.items, templates.items])
@@ -302,8 +302,8 @@ export function ControlTowerPage({ onDownload }) {
       <div className="card">
         <div className="card-header">
           <div>
-            <h2 className="card-title">Control Tower Đối soát Sổ cái &amp; Danh mục Mở rộng (Master Data)</h2>
-            <div className="muted">Giám sát GL ↔ Sub-ledger (131/331/112/TT78), Hàng chờ Webhook Liên app, Thuế suất, Vật tư &amp; Số dư Đầu kỳ</div>
+            <h2 className="card-title">Trung tâm Đối soát Sổ cái &amp; Danh mục Mở rộng</h2>
+            <div className="muted">Giám sát Sổ cái ↔ Sổ chi tiết (131/331/112/TT78), Hàng chờ Đồng bộ Liên app, Thuế suất, Vật tư &amp; Số dư Đầu kỳ</div>
           </div>
           <div className="row">
             <button type="button" className="btn sm" onClick={testWebhook}>+ Nhận Webhook Liên app</button>
@@ -311,7 +311,7 @@ export function ControlTowerPage({ onDownload }) {
         </div>
 
         <div className="tabs">
-          <button type="button" className={`tab-btn ${tab === 'tower' ? 'active' : ''}`} onClick={() => { setTab('tower'); setSearchParams({}) }}>Control Tower &amp; Webhook</button>
+          <button type="button" className={`tab-btn ${tab === 'tower' ? 'active' : ''}`} onClick={() => { setTab('tower'); setSearchParams({}) }}>Đối soát Sổ cái &amp; Đồng bộ</button>
           <button type="button" className={`tab-btn ${tab === 'taxes' ? 'active' : ''}`} onClick={() => { setTab('taxes'); setPage(1); setSearchParams({ tab: 'taxes' }) }}>Thuế suất ({taxCodes.total})</button>
           <button type="button" className={`tab-btn ${tab === 'items' ? 'active' : ''}`} onClick={() => { setTab('items'); setPage(1); setSearchParams({ tab: 'items' }) }}>Hàng hóa SKU ({items.total})</button>
           <button type="button" className={`tab-btn ${tab === 'opening' ? 'active' : ''}`} onClick={() => { setTab('opening'); setPage(1); setSearchParams({ tab: 'opening' }) }}>Số dư Đầu kỳ ({openings.total})</button>
@@ -324,7 +324,7 @@ export function ControlTowerPage({ onDownload }) {
           <>
             <div className="table-wrap" style={{ marginBottom: 16 }}>
               <table>
-                <thead><tr><th>Mã Kiểm soát</th><th>Phạm vi đối soát</th><th className="right">Số dư Sổ cái (GL)</th><th className="right">Phân hệ / TT78</th><th className="right">Chênh lệch</th><th>Trạng thái</th><th>Diễn giải</th></tr></thead>
+                <thead><tr><th>Mã Kiểm soát</th><th>Phạm vi đối soát</th><th className="right">Số dư Sổ cái</th><th className="right">Phân hệ / TT78</th><th className="right">Chênh lệch</th><th>Trạng thái</th><th>Diễn giải</th></tr></thead>
                 <tbody>
                   {tower.checks.map(c => (
                     <tr key={c.code}>

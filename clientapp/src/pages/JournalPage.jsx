@@ -61,7 +61,7 @@ export function EntryDrawer({ id, onClose, onSelectAccount, onDownload, onChange
       {/* Quy trình Phê duyệt & Đảo chứng từ */}
       <div className="filter-bar" style={{ marginBottom: 14 }}>
         <div className="f-item" style={{ maxWidth: 200 }}>
-          <label>Vai trò thao tác (Maker ≠ Checker)</label>
+          <label>Vai trò thao tác (Duyệt chứng từ 2 người)</label>
           <select value={actor} onChange={ev => setActor(ev.target.value)}>
             <option value="chief_acc">Kế toán trưởng (chief_acc)</option>
             <option value="director">Giám đốc (director)</option>
@@ -231,7 +231,7 @@ export function EntryForm({ onClose, onSaved }) {
       <div className="filter-bar" style={{ marginTop: 12, marginBottom: 0 }}>
         <label style={{ display: 'flex', alignItems: 'center', gap: 6, margin: 0 }}>
           <input type="checkbox" style={{ width: 'auto' }} checked={saveAsDraft} onChange={e => setSaveAsDraft(e.target.checked)} />
-          Lưu nháp kiểm soát Maker-Checker (Draft)
+          Lưu nháp để duyệt chứng từ 2 người
         </label>
         {saveAsDraft && (
           <label style={{ display: 'flex', alignItems: 'center', gap: 6, margin: 0 }}>

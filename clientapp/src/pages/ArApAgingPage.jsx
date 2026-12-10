@@ -141,7 +141,7 @@ export function ArApAgingPage({ onOpenXml, onDownload }) {
     })
     return api.exportCurrentTable(
       exportFmt,
-      'Bảng kê Hóa đơn Công nợ AR/AP',
+      'Bảng kê Hóa đơn Công nợ Phải thu / Phải trả',
       ['Số HĐ', 'Loại', 'Đối tác', 'MST', 'Ngày HĐ', 'Hạn TT', 'Tổng tiền', 'Đã TT', 'Còn lại', 'Trạng thái'],
       rows,
       'bang-ke-hoa-don-cong-no'
@@ -149,7 +149,7 @@ export function ArApAgingPage({ onOpenXml, onDownload }) {
   }
 
   useVinaPageExport({
-    title: tab === 'aging' ? `Phân tích Tuổi nợ (${agingKind})` : 'Bảng kê Hóa đơn Công nợ AR/AP',
+    title: tab === 'aging' ? `Phân tích Tuổi nợ (${agingKind})` : 'Bảng kê Hóa đơn Công nợ Phải thu / Phải trả',
     onExportExcel: () => (tab === 'aging' ? api.exportAgingXlsx({ kind: agingKind }) : exportInvoices('xlsx')),
     onExportPdf: () => (tab === 'aging' ? api.exportAgingPdf({ kind: agingKind }) : exportInvoices('pdf'))
   }, [tab, agingKind, kind, status, q])
@@ -164,7 +164,7 @@ export function ArApAgingPage({ onOpenXml, onDownload }) {
           </div>
           <div className="row">
             <button type="button" className="btn ghost sm" onClick={() => onOpenXml(0)}><Icon.Xml /> XML TT78 / Hilo</button>
-            <button type="button" className="btn sm" onClick={() => setShowCreate(true)}><Icon.Plus /> Lập Hóa đơn AR/AP</button>
+            <button type="button" className="btn sm" onClick={() => setShowCreate(true)}><Icon.Plus /> Lập Hóa đơn Công nợ</button>
           </div>
         </div>
 
@@ -185,9 +185,9 @@ export function ArApAgingPage({ onOpenXml, onDownload }) {
               <div className="f-item">
                 <label>Phân hệ công nợ</label>
                 <select value={kind} onChange={e => { setKind(e.target.value); setPage(1) }}>
-                  <option value="">Tất cả (AR + AP)</option>
-                  <option value="AR">Phải thu (AR - 131)</option>
-                  <option value="AP">Phải trả (AP - 331)</option>
+                  <option value="">Tất cả (Phải thu &amp; Phải trả)</option>
+                  <option value="AR">Phải thu (TK 131)</option>
+                  <option value="AP">Phải trả (TK 331)</option>
                 </select>
               </div>
               <div className="f-item">
