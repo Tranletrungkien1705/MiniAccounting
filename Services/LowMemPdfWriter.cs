@@ -12,6 +12,9 @@ namespace MiniAccounting.Services;
 /// </summary>
 public sealed class LowMemPdfWriter : IDisposable
 {
+    public const int MaxPdfRows = 2000;
+    private const string TruncatedFooterNote = "Hiển thị 2.000 dòng đầu; xuất Excel để lấy toàn bộ dữ liệu";
+
     private static readonly object FontLock = new();
     private static bool _fontResolverInitialized;
     public const string FontFamilyName = "MiniAccountingViSans";
@@ -23,6 +26,50 @@ public sealed class LowMemPdfWriter : IDisposable
     private static readonly XColor Zebra = XColor.FromArgb(0xF8, 0xFA, 0xFC);
     private static readonly XColor Border = XColor.FromArgb(0xCB, 0xD5, 0xE1);
 
+    private static readonly XBrush StaticBrand = new XSolidBrush(Brand);
+    private static readonly XBrush StaticBrandSoft = new XSolidBrush(BrandSoft);
+    private static readonly XBrush StaticSlate = new XSolidBrush(Slate);
+    private static readonly XBrush StaticInk = new XSolidBrush(Ink);
+    private static readonly XBrush StaticZebra = new XSolidBrush(Zebra);
+    private static readonly XPen StaticPenBrand = new XPen(Brand, 1.4);
+    private static readonly XPen StaticPenBorder = new XPen(Border, 0.5);
+    private static readonly XPen StaticPenQrBorder = new XPen(Border, 0.6);
+
+    private sealed class FontSet
+    {
+        public XFont Top { get; }
+        public XFont Title { get; }
+        public XFont Sub { get; }
+        public XFont Meta { get; }
+        public XFont Section { get; }
+        public XFont Th { get; }
+        public XFont Td { get; }
+        public XFont TdBold { get; }
+        public XFont Label { get; }
+        public XFont Footer { get; }
+
+        public FontSet()
+        {
+            var opts = new XPdfFontOptions(PdfFontEncoding.Unicode);
+            Top = new XFont(FontFamilyName, 8.0, XFontStyle.Bold, opts);
+            Title = new XFont(FontFamilyName, 12.5, XFontStyle.Bold, opts);
+            Sub = new XFont(FontFamilyName, 8.2, XFontStyle.Regular, opts);
+            Meta = new XFont(FontFamilyName, 8.0, XFontStyle.Regular, opts);
+            Section = new XFont(FontFamilyName, 9.5, XFontStyle.Bold, opts);
+            Th = new XFont(FontFamilyName, 7.6, XFontStyle.Bold, opts);
+            Td = new XFont(FontFamilyName, 7.6, XFontStyle.Regular, opts);
+            TdBold = new XFont(FontFamilyName, 7.6, XFontStyle.Bold, opts);
+            Label = new XFont(FontFamilyName, 7.2, XFontStyle.Regular, opts);
+            Footer = new XFont(FontFamilyName, 7.4, XFontStyle.Regular, opts);
+        }
+    }
+
+    private static readonly Lazy<FontSet> CachedFonts = new(() =>
+    {
+        EnsureFontResolver();
+        return new FontSet();
+    });
+
     private readonly PdfDocument _doc;
     private readonly PageOrientation _orientation;
     private readonly string _topLabel;
@@ -30,6 +77,7 @@ public sealed class LowMemPdfWriter : IDisposable
     private readonly string _subtitle;
     private readonly string _metaRight;
     private readonly string _footerLeft;
+    private bool _rowsTruncated;
 
     private const double Margin = 28;
     private const double FooterHeight = 22;
@@ -53,14 +101,14 @@ public sealed class LowMemPdfWriter : IDisposable
     private readonly XFont _fLabel;
     private readonly XFont _fFooter;
 
-    private readonly XBrush _bBrand = new XSolidBrush(Brand);
-    private readonly XBrush _bBrandSoft = new XSolidBrush(BrandSoft);
-    private readonly XBrush _bSlate = new XSolidBrush(Slate);
-    private readonly XBrush _bInk = new XSolidBrush(Ink);
+    private readonly XBrush _bBrand = StaticBrand;
+    private readonly XBrush _bBrandSoft = StaticBrandSoft;
+    private readonly XBrush _bSlate = StaticSlate;
+    private readonly XBrush _bInk = StaticInk;
     private readonly XBrush _bWhite = XBrushes.White;
-    private readonly XBrush _bZebra = new XSolidBrush(Zebra);
-    private readonly XPen _pBrand = new XPen(Brand, 1.4);
-    private readonly XPen _pBorder = new XPen(Border, 0.5);
+    private readonly XBrush _bZebra = StaticZebra;
+    private readonly XPen _pBrand = StaticPenBrand;
+    private readonly XPen _pBorder = StaticPenBorder;
 
     public LowMemPdfWriter(string topLabel, string title, string subtitle, string metaRight, string footerLeft, bool landscape = false)
     {
@@ -75,17 +123,17 @@ public sealed class LowMemPdfWriter : IDisposable
         _metaRight = metaRight;
         _footerLeft = footerLeft;
 
-        var opts = new XPdfFontOptions(PdfFontEncoding.Unicode);
-        _fTop = new XFont(FontFamilyName, 8.0, XFontStyle.Bold, opts);
-        _fTitle = new XFont(FontFamilyName, 12.5, XFontStyle.Bold, opts);
-        _fSub = new XFont(FontFamilyName, 8.2, XFontStyle.Regular, opts);
-        _fMeta = new XFont(FontFamilyName, 8.0, XFontStyle.Regular, opts);
-        _fSection = new XFont(FontFamilyName, 9.5, XFontStyle.Bold, opts);
-        _fTh = new XFont(FontFamilyName, 7.6, XFontStyle.Bold, opts);
-        _fTd = new XFont(FontFamilyName, 7.6, XFontStyle.Regular, opts);
-        _fTdBold = new XFont(FontFamilyName, 7.6, XFontStyle.Bold, opts);
-        _fLabel = new XFont(FontFamilyName, 7.2, XFontStyle.Regular, opts);
-        _fFooter = new XFont(FontFamilyName, 7.4, XFontStyle.Regular, opts);
+        var fonts = CachedFonts.Value;
+        _fTop = fonts.Top;
+        _fTitle = fonts.Title;
+        _fSub = fonts.Sub;
+        _fMeta = fonts.Meta;
+        _fSection = fonts.Section;
+        _fTh = fonts.Th;
+        _fTd = fonts.Td;
+        _fTdBold = fonts.TdBold;
+        _fLabel = fonts.Label;
+        _fFooter = fonts.Footer;
 
         StartNewPage();
     }
@@ -281,7 +329,10 @@ public sealed class LowMemPdfWriter : IDisposable
             return;
         }
 
-        for (int r = 0; r < rows.Count; r++)
+        var rowLimit = Math.Min(rows.Count, MaxPdfRows);
+        if (rows.Count > MaxPdfRows) _rowsTruncated = true;
+
+        for (int r = 0; r < rowLimit; r++)
         {
             var row = rows[r];
             var g = _gfx!;
@@ -346,6 +397,7 @@ public sealed class LowMemPdfWriter : IDisposable
         _gfx?.Dispose();
         _gfx = null;
 
+        var footerLeftText = _rowsTruncated ? $"{_footerLeft} · {TruncatedFooterNote}" : _footerLeft;
         int total = _pages.Count;
         for (int i = 0; i < total; i++)
         {
@@ -355,7 +407,7 @@ public sealed class LowMemPdfWriter : IDisposable
             double ph = page.Height.Point;
             double fy = ph - Margin - 12;
             g.DrawLine(_pBorder, Margin, fy - 4, pw - Margin, fy - 4);
-            g.DrawString(_footerLeft, _fFooter, _bSlate, new XRect(Margin, fy, pw - 2 * Margin - 90, 12), XStringFormats.TopLeft);
+            g.DrawString(footerLeftText, _fFooter, _bSlate, new XRect(Margin, fy, pw - 2 * Margin - 90, 12), XStringFormats.TopLeft);
             g.DrawString($"Trang {i + 1} / {total}", _fFooter, _bSlate, new XRect(pw - Margin - 90, fy, 90, 12), XStringFormats.TopRight);
         }
 
@@ -372,20 +424,19 @@ public sealed class LowMemPdfWriter : IDisposable
 
     private static void DrawQrVector(XGraphics g, string payload, double x, double y, double size)
     {
-        g.DrawRectangle(new XPen(Border, 0.6), XBrushes.White, x, y, size, size);
+        g.DrawRectangle(StaticPenQrBorder, XBrushes.White, x, y, size, size);
         using var qrGen = new QRCodeGenerator();
         using var qrData = qrGen.CreateQrCode(string.IsNullOrWhiteSpace(payload) ? "MINIACCOUNTING" : payload, QRCodeGenerator.ECCLevel.M);
         var matrix = qrData.ModuleMatrix;
         int n = matrix.Count;
         double pad = 4;
         double cell = (size - 2 * pad) / n;
-        var dark = new XSolidBrush(XColor.FromArgb(0x0F, 0x76, 0x6E));
         for (int r = 0; r < n; r++)
         {
             for (int c = 0; c < n; c++)
             {
                 if (matrix[r][c])
-                    g.DrawRectangle(dark, x + pad + c * cell, y + pad + r * cell, cell + 0.15, cell + 0.15);
+                    g.DrawRectangle(StaticBrand, x + pad + c * cell, y + pad + r * cell, cell + 0.15, cell + 0.15);
             }
         }
     }
@@ -393,18 +444,38 @@ public sealed class LowMemPdfWriter : IDisposable
     private static string Truncate(XGraphics g, string text, XFont font, double maxWidth)
     {
         if (string.IsNullOrEmpty(text)) return "";
+        if (maxWidth <= 8) return "";
+        if (text.Length * font.Size * 0.85 <= maxWidth) return text;
         if (g.MeasureString(text, font).Width <= maxWidth) return text;
-        int len = text.Length;
-        while (len > 1 && g.MeasureString(text[..len] + "…", font).Width > maxWidth) len--;
-        return len <= 1 ? text[..1] : text[..len] + "…";
+        int lo = 1;
+        int hi = text.Length - 1;
+        int best = 0;
+        while (lo <= hi)
+        {
+            int mid = (lo + hi) >> 1;
+            if (g.MeasureString(string.Concat(text.AsSpan(0, mid), "…"), font).Width <= maxWidth)
+            {
+                best = mid;
+                lo = mid + 1;
+            }
+            else
+            {
+                hi = mid - 1;
+            }
+        }
+        return best <= 0 ? text[..1] : string.Concat(text.AsSpan(0, best), "…");
     }
 
     private static List<string> WrapText(XGraphics g, string text, XFont font, double maxWidth, int maxLines)
     {
-        var result = new List<string>();
+        var result = new List<string>(maxLines);
         if (string.IsNullOrWhiteSpace(text)) { result.Add(""); return result; }
         var clean = text.Replace('\r', ' ').Replace('\n', ' ').Trim();
-        if (g.MeasureString(clean, font).Width <= maxWidth) { result.Add(clean); return result; }
+        if (clean.Length * font.Size * 0.85 <= maxWidth || g.MeasureString(clean, font).Width <= maxWidth)
+        {
+            result.Add(clean);
+            return result;
+        }
 
         var words = clean.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var cur = "";
