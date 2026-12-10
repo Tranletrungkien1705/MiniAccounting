@@ -306,6 +306,7 @@ public class DepreciationRunLine : IOrgOwned
     public string DepAccount { get; set; } = "214";
     public decimal DepAmount { get; set; }
     public decimal ClosingNbv { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore]
     public DepreciationRun DepreciationRun { get; set; } = null!;
 }
 
