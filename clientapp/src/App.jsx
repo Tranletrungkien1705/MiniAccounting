@@ -196,7 +196,7 @@ function ShellLayout({
     }
   }
 
-  const ssoAuthority = session?.ssoAuthority || 'https://minisso.onrender.com'
+  const ssoAuthority = session?.ssoAuthority || 'https://minisso-pw2f.onrender.com'
   const ssoRegisterUrl = session?.ssoRegisterUrl || `${ssoAuthority}/register`
   const ssoPortalUrl = session?.ssoPortalUrl || `${ssoAuthority}/portal`
 
@@ -438,10 +438,10 @@ function AppInner() {
     email: null,
     tenant: null,
     roles: [],
-    ssoAuthority: 'https://minisso.onrender.com',
+    ssoAuthority: 'https://minisso-pw2f.onrender.com',
     ssoLoginUrl: '/api/auth/sso/login',
-    ssoRegisterUrl: 'https://minisso.onrender.com/register',
-    ssoPortalUrl: 'https://minisso.onrender.com/portal'
+    ssoRegisterUrl: 'https://minisso-pw2f.onrender.com/register',
+    ssoPortalUrl: 'https://minisso-pw2f.onrender.com/portal'
   })
 
   const [entryDrawerId, setEntryDrawerId] = useState(null)
@@ -582,7 +582,7 @@ function AppInner() {
           <h2 style={{ margin: 0, fontSize: 18 }}>MiniAccounting</h2>
           <div className="muted">Đăng nhập tập trung MiniSSO chưa hoàn tất ({ssoError}). Vui lòng thử lại.</div>
           <button type="button" className="btn" onClick={startSsoLogin}>Đăng nhập tập trung qua MiniSSO</button>
-          <a href={session?.ssoRegisterUrl || 'https://minisso.onrender.com/register'} style={{ color: 'var(--brand)', fontWeight: 600 }}>Đăng ký tài khoản mới</a>
+          <a href={session?.ssoRegisterUrl || 'https://minisso-pw2f.onrender.com/register'} style={{ color: 'var(--brand)', fontWeight: 600 }}>Đăng ký tài khoản mới</a>
         </div>
       </div>
     )
