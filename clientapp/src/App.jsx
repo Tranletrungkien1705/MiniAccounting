@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { Routes, Route, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api } from './api'
 import { Flash, Icon, Modal, XmlTt78Modal } from './components/UiKit'
-import { VinaAppRail, VinaLanguageSwitcher } from './vinacore-ui/index.js'
+import { VinaAppSwitcherButton, VinaNotifBell, VinaRowDetailHost, VinaLanguageSwitcher } from './vinacore-ui/index.js'
 import { VinaCopilotDrawer } from './vinacore-ui/components/VinaCopilotDrawer'
 import { VinaConsentCheckbox, submitVinaConsent, validateVinaConsentState } from './vinacore-ui/components/VinaConsentCheckbox'
 import { VinaPageExportProvider, useVinaPageExportContext } from './vinacore-ui/components/VinaPageExportContext'
@@ -138,10 +138,6 @@ function ShellLayout({
   const [sessionModalOpen, setSessionModalOpen] = useState(false)
   const [exportBusy, setExportBusy] = useState('')
 
-  const activeGroupKey = useMemo(() => {
-    const hit = MODULES.find(m => m.items.some(it => it.to && isSubLinkActive(it.to, loc)))
-    return hit ? hit.key : MODULES[0].key
-  }, [loc.pathname, loc.search])
   const [openGroups, setOpenGroups] = useState({})
 
   useEffect(() => {
@@ -201,49 +197,53 @@ function ShellLayout({
   const ssoPortalUrl = session?.ssoPortalUrl || `${ssoAuthority}/portal`
 
   return (
-    <div className="acc-root">
-    <VinaAppRail activeKey="INVOICE" />
     <div className="vc-shell">
+      <VinaRowDetailHost />
       <header className="vc-topbar">
-        <button
-          type="button"
-          className="vc-hamburger-btn acc-hamburger-btn"
-          aria-label="Mở menu điều hướng"
-          onClick={() => setMobileNavOpen(v => !v)}
-        >
-          ☰
-        </button>
-        <button
-          type="button"
-          className="vc-top-btn acc-collapse-toggle"
-          aria-label="Thu gọn / Mở rộng thanh bên"
-          title="Thu gọn / Mở rộng thanh bên"
-          onClick={() => setSidebarCollapsed(v => !v)}
-        >
-          {sidebarCollapsed ? '☰' : '⇄'}
-        </button>
-        <div className="vc-brand" onClick={() => { nav('/'); setMobileNavOpen(false) }}>
-          <div className="vc-brand-mark"><Icon.Ledger /></div>
-          <div>
-            <div className="vc-brand-name">MiniAccounting</div>
-            <div className="vc-brand-sub">{org?.accountingRegime || 'TT133'} · VinaCore ERP</div>
+        <div className="vc-topbar-left">
+          <button
+            type="button"
+            className="vc-hamburger-btn acc-hamburger-btn"
+            aria-label="Mở menu điều hướng"
+            aria-expanded={mobileNavOpen}
+            onClick={() => setMobileNavOpen(v => !v)}
+          >
+            <Icon.Menu />
+          </button>
+          <button
+            type="button"
+            className="vc-tb-btn vc-tb-icon acc-collapse-toggle"
+            aria-label={sidebarCollapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'}
+            title={sidebarCollapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'}
+            onClick={() => setSidebarCollapsed(v => !v)}
+          >
+            {sidebarCollapsed ? <Icon.PanelLeftOpen /> : <Icon.PanelLeftClose />}
+          </button>
+          <VinaAppSwitcherButton />
+          <div className="vc-brand" onClick={() => { nav('/'); setMobileNavOpen(false) }}>
+            <div className="vc-brand-mark"><Icon.Ledger /></div>
+            <div style={{ minWidth: 0 }}>
+              <div className="vc-brand-name">MiniAccounting</div>
+              <div className="vc-brand-sub">{org?.accountingRegime || 'TT133'} · VinaCore ERP</div>
+            </div>
+          </div>
+
+          <div className="vc-top-context" aria-label="Vị trí màn hình hiện tại">
+            <span className="vc-top-crumb-group">{pageMeta.crumbs[0]}</span>
+            <span className="vc-top-crumb-sep">/</span>
+            <strong className="vc-top-crumb-page">{pageMeta.crumbs[1]}</strong>
           </div>
         </div>
 
-        <div className="vc-top-context" aria-label="Vị trí màn hình hiện tại">
-          <span className="vc-top-crumb-group">{pageMeta.crumbs[0]}</span>
-          <span className="vc-top-crumb-sep">/</span>
-          <strong className="vc-top-crumb-page">{pageMeta.crumbs[1]}</strong>
-        </div>
-
         <div className="vc-top-right">
+          <VinaNotifBell />
           <VinaLanguageSwitcher />
-          <button type="button" className="vc-top-btn" onClick={onOpenCmd}>
+          <button type="button" className="vc-top-btn acc-cmd-btn" onClick={onOpenCmd} title="Tìm kiếm nhanh (Ctrl+K)">
             <Icon.Search /> <span className="vc-kbd">Ctrl+K</span>
           </button>
           <button
             type="button"
-            className="vc-top-btn"
+            className="vc-top-btn acc-user-btn"
             onClick={() => (session?.authenticated ? setSessionModalOpen(true) : onStartSsoLogin())}
           >
             {session?.authenticated
@@ -277,7 +277,7 @@ function ShellLayout({
                 aria-label="Đóng menu"
                 onClick={() => setMobileNavOpen(false)}
               >
-                ✕
+                <Icon.Close />
               </button>
             </div>
           </div>
@@ -288,15 +288,20 @@ function ShellLayout({
             {filteredModules.map(m => {
               const isOpen = sidebarFilter.trim() ? true : !!openGroups[m.key]
               return (
-              <div key={m.key} style={{ marginBottom: 10 }}>
+              <div key={m.key} className="vc-nav-group">
                 <button
                   type="button"
                   className="vc-group-btn"
                   aria-expanded={isOpen}
                   onClick={() => setOpenGroups(prev => ({ ...prev, [m.key]: !prev[m.key] }))}
                 >
-                  <span>{m.label}</span>
-                  <span aria-hidden="true" className="vc-group-chev">{isOpen ? '▾' : '▸'}</span>
+                  <span className="vc-group-label">
+                    <span className="vc-group-ico" aria-hidden="true"><m.icon /></span>
+                    <span>{m.label}</span>
+                  </span>
+                  <span aria-hidden="true" className="vc-group-chev">
+                    {isOpen ? <Icon.ChevronDown /> : <Icon.ChevronRight />}
+                  </span>
                 </button>
                 {isOpen && m.items.map((it, i) => (
                   it.action ? (
@@ -419,7 +424,6 @@ function ShellLayout({
           </div>
         </Modal>
       )}
-    </div>
     </div>
   )
 }
