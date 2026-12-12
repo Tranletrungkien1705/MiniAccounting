@@ -464,7 +464,7 @@ function AppInner() {
   const [consentBusy, setConsentBusy] = useState(false)
 
   const startSsoLogin = useCallback(() => {
-    const returnTo = `${window.location.pathname}${window.location.search}`
+    const returnTo = `${window.location.pathname}${window.location.search}${window.location.hash}`
     const base = session?.ssoLoginUrl || '/api/auth/sso/login'
     window.location.assign(`${base}?returnTo=${encodeURIComponent(returnTo)}`)
   }, [session?.ssoLoginUrl])
@@ -498,14 +498,42 @@ function AppInner() {
     if (ssoErr) {
       setSsoError(ssoErr)
       params.delete('sso_error')
-      const clean = `${window.location.pathname}${params.toString() ? `?${params}` : ''}`
+      const clean = `${window.location.pathname}${params.toString() ? `?${params}` : ''}${window.location.hash}`
       window.history.replaceState({}, '', clean)
     }
     fetchSession()
   }, [fetchSession])
 
+  const ssoRetrying = Boolean(
+    ssoError &&
+      (() => {
+        try {
+          return sessionStorage.getItem('vc_sso_retried') !== '1'
+        } catch {
+          return false
+        }
+      })()
+  )
+
   useEffect(() => {
-    if (session.checked && !session.authenticated && !ssoError) startSsoLogin()
+    if (session.authenticated) {
+      try { sessionStorage.removeItem('vc_sso_retried') } catch {}
+      return
+    }
+    if (!session.checked) return
+    if (!ssoError) {
+      startSsoLogin()
+      return
+    }
+    try {
+      if (sessionStorage.getItem('vc_sso_retried') !== '1') {
+        const t = setTimeout(() => {
+          try { sessionStorage.setItem('vc_sso_retried', '1') } catch {}
+          startSsoLogin()
+        }, 1200)
+        return () => clearTimeout(t)
+      }
+    } catch {}
   }, [session.checked, session.authenticated, ssoError, startSsoLogin])
 
   const handleSaveConsent = async (e) => {
@@ -572,7 +600,7 @@ function AppInner() {
   }
 
   const fullPage = { minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#0f172a', color: '#e2e8f0', padding: 20 }
-  if (!session.checked || (!session.authenticated && !ssoError)) {
+  if (!session.checked || (!session.authenticated && (!ssoError || ssoRetrying))) {
     return (
       <div style={fullPage}>
         <div style={{ textAlign: 'center', fontSize: 15, fontWeight: 600 }}>Đang đồng bộ phiên đăng nhập tập trung MiniSSO...</div>
@@ -585,8 +613,7 @@ function AppInner() {
         <div style={{ background: '#fff', color: '#0f172a', borderRadius: 14, padding: '28px 32px', maxWidth: 420, width: '100%', textAlign: 'center', display: 'grid', gap: 14 }}>
           <h2 style={{ margin: 0, fontSize: 18 }}>MiniAccounting</h2>
           <div className="muted">Đăng nhập tập trung MiniSSO chưa hoàn tất ({ssoError}). Vui lòng thử lại.</div>
-          <button type="button" className="btn" onClick={startSsoLogin}>Đăng nhập tập trung qua MiniSSO</button>
-          <a href={session?.ssoRegisterUrl || 'https://minisso-pw2f.onrender.com/register'} style={{ color: 'var(--brand)', fontWeight: 600 }}>Đăng ký tài khoản mới</a>
+          <button type="button" className="btn" onClick={startSsoLogin}>Đăng nhập qua MiniSSO</button>
         </div>
       </div>
     )
