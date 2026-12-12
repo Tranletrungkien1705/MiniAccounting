@@ -159,15 +159,46 @@ public class ApiV1Controller : ControllerBase
     [HttpGet("entries/{id:int}")]
     public async Task<IActionResult> Entry(int id)
     {
-        var e = await acc.GetEntryAsync(id);
-        if (e == null) return NotFound(new { error = "Không tìm thấy bút toán." });
+        var detail = await acc.GetEntryDetailAsync(id);
+        if (detail == null) return NotFound(new { error = "Không tìm thấy bút toán." });
+        var e = detail.Entry;
         return Ok(new
         {
-            e.Id, e.EntryNo, e.Date, e.Description, e.RefNo, e.CreatedBy,
+            e.Id, e.EntryNo, e.Date, e.Description, e.RefNo, e.CreatedBy, e.CreatedAt,
+            e.FiscalPeriodId,
+            fiscalPeriod = detail.FiscalPeriod == null ? null : new
+            {
+                detail.FiscalPeriod.Id, detail.FiscalPeriod.PeriodCode, detail.FiscalPeriod.PeriodName,
+                detail.FiscalPeriod.StartDate, detail.FiscalPeriod.EndDate, detail.FiscalPeriod.Status
+            },
             e.Status, e.EntryType, e.ApprovedBy, e.ApprovedAt, e.PostedAt, e.RejectReason,
             e.ReversalOfEntryId, e.ReversedByEntryId,
-            totalDebit = e.TotalDebit, totalCredit = e.TotalCredit,
-            lines = e.Lines.Select(l => new { l.AccountCode, l.Debit, l.Credit, l.Note, l.PartnerId, l.CostCenterId })
+            totalDebit = e.TotalDebit, totalCredit = e.TotalCredit, isBalanced = e.IsBalanced,
+            lines = e.Lines.Select(l => new
+            {
+                l.Id, l.OrgId, l.JournalEntryId, l.AccountCode, l.Debit, l.Credit, l.Note,
+                l.PartnerId, l.CostCenterId, l.BankAccountId, l.TaxCode,
+                l.CurrencyCode, l.ExchangeRate, l.DueDate
+            }),
+            linkedInvoices = detail.LinkedInvoices.Select(i => new
+            {
+                i.Id, i.InvoiceNo, i.InvoiceKind, i.PartnerName, i.InvoiceDate, i.DueDate,
+                i.TotalAmount, i.PaidAmount, remainingAmount = i.RemainingAmount, i.Status
+            }),
+            linkedAllocations = detail.LinkedAllocations.Select(a => new
+            {
+                a.Id, a.AllocationNo, a.PaymentDate, a.InvoiceId, a.InvoiceNo, a.PaymentKind,
+                a.Amount, a.PaymentMethod, a.BankRef, a.Notes
+            }),
+            linkedBankLines = detail.LinkedBankLines.Select(b => new
+            {
+                b.Id, b.BankAccountCode, b.TxnDate, b.RefNo, b.CounterpartyName,
+                b.Description, b.Inflow, b.Outflow, b.MatchStatus
+            }),
+            audits = detail.Audits.Select(a => new
+            {
+                a.Id, a.Action, a.EntityType, a.EntityId, a.Actor, a.Details, a.CreatedAt
+            })
         });
     }
 
@@ -269,12 +300,33 @@ public class ApiV1Controller : ControllerBase
         }));
 
     [HttpGet("ledger/{code}")]
-    public async Task<IActionResult> Ledger(string code, [FromQuery] DateTime? from, [FromQuery] DateTime? to)
+    public async Task<IActionResult> Ledger(string code, [FromQuery] DateTime? from, [FromQuery] DateTime? to,
+        [FromQuery] int? partnerId = null, [FromQuery] int? costCenterId = null, [FromQuery] int? fiscalPeriodId = null)
     {
-        var res = await acc.LedgerAsync(code, from, to);
+        var res = await acc.LedgerFilteredAsync(code, from, to, partnerId, costCenterId, fiscalPeriodId);
         if (res == null) return NotFound(new { error = "Không tìm thấy tài khoản." });
-        var (a, rows) = res.Value;
-        return Ok(new { account = new { a.Code, a.Name }, rows = rows.Select(r => new { r.Date, r.EntryNo, r.Description, r.Debit, r.Credit, r.Running }) });
+        var (a, opening, rows) = res.Value;
+        var totalDebit = rows.Sum(r => r.Debit);
+        var totalCredit = rows.Sum(r => r.Credit);
+        var closing = rows.Count > 0 ? rows[^1].Running : opening;
+        return Ok(new
+        {
+            account = new
+            {
+                a.Code, a.Name, a.EnglishName, type = a.Type.ToString(), a.Nature,
+                a.Regime, a.RequirePartner, a.RequireCostCenter, a.IsDebitNormal
+            },
+            openingBalance = opening,
+            totalDebit,
+            totalCredit,
+            closingBalance = closing,
+            rows = rows.Select(r => new
+            {
+                r.EntryId, r.Date, r.EntryNo, r.RefNo, r.Description, r.Note,
+                r.PartnerId, r.CostCenterId, r.CurrencyCode, r.ExchangeRate,
+                r.Debit, r.Credit, r.Running
+            })
+        });
     }
 
     [HttpGet("income-statement")]
@@ -425,6 +477,49 @@ public class ApiV1Controller : ControllerBase
     public async Task<IActionResult> ListInvoices([FromQuery] string? kind, [FromQuery] string? status,
         [FromQuery] int? partnerId, [FromQuery] string? search, [FromQuery] int page = 1, [FromQuery] int pageSize = 15)
         => Ok(await acc.QueryInvoicesAsync(kind, status, partnerId, search, page, pageSize));
+
+    [HttpGet("ar-ap/invoices/{id:int}")]
+    public async Task<IActionResult> InvoiceDetail(int id)
+    {
+        var detail = await acc.GetInvoiceDetailAsync(id);
+        if (detail == null) return NotFound(new { error = "Không tìm thấy hóa đơn công nợ." });
+        var i = detail.Invoice;
+        return Ok(new
+        {
+            invoice = new
+            {
+                i.Id, i.OrgId, i.InvoiceNo, i.InvoiceKind, i.PartnerId, i.PartnerCode, i.PartnerName,
+                i.PartnerTaxCode, i.InvoiceDate, i.DueDate, i.Subtotal, i.VatRate, i.VatAmount,
+                i.TotalAmount, i.PaidAmount, remainingAmount = i.RemainingAmount,
+                i.PaymentMethod, i.VatEligible, i.CostCenterId, i.CostCenterCode, i.Status,
+                i.JournalEntryId, i.CqtCode, i.HiloSyncStatus, i.HiloSyncedAt, i.Notes, i.CreatedAt
+            },
+            partner = detail.Partner == null ? null : new
+            {
+                detail.Partner.Id, detail.Partner.PartnerCode, detail.Partner.PartnerName,
+                detail.Partner.TaxCode, detail.Partner.PartnerGroup, detail.Partner.ChannelTag,
+                detail.Partner.Phone, detail.Partner.Email, detail.Partner.Address,
+                detail.Partner.CreditLimit, detail.Partner.PaymentTermDays,
+                detail.Partner.DefaultAccountCode, detail.Partner.BankName,
+                detail.Partner.BankAccountNo, detail.Partner.TaxRiskStatus
+            },
+            allocations = detail.Allocations.Select(a => new
+            {
+                a.Id, a.AllocationNo, a.PaymentDate, a.InvoiceId, a.InvoiceNo, a.PartnerId,
+                a.PaymentKind, a.Amount, a.PaymentMethod, a.BankRef, a.JournalEntryId, a.Notes, a.CreatedAt
+            }),
+            linkedEntries = detail.LinkedEntries.Select(e => new
+            {
+                e.Id, e.EntryNo, e.Date, e.Description, e.RefNo, e.EntryType, e.Status,
+                e.CreatedBy, e.ApprovedBy, totalDebit = e.TotalDebit, totalCredit = e.TotalCredit,
+                lines = e.Lines.Select(l => new
+                {
+                    l.Id, l.AccountCode, l.Debit, l.Credit, l.Note, l.PartnerId, l.CostCenterId,
+                    l.BankAccountId, l.TaxCode, l.CurrencyCode, l.ExchangeRate, l.DueDate
+                })
+            })
+        });
+    }
 
     [HttpPost("ar-ap/invoices")]
     public async Task<IActionResult> CreateInvoice([FromBody] ArApInvoice input)
@@ -888,6 +983,7 @@ public class ApiV1Controller : ControllerBase
         Date = r.Date == default ? DateTime.Today : r.Date,
         Description = r.Description ?? "",
         RefNo = r.RefNo,
+        EntryType = string.IsNullOrWhiteSpace(r.EntryType) ? "Standard" : r.EntryType.Trim(),
         CreatedBy = string.IsNullOrWhiteSpace(r.CreatedBy) ? "api" : r.CreatedBy.Trim(),
         Lines = (r.Lines ?? new())
             .Where(l => !string.IsNullOrWhiteSpace(l.AccountCode))
@@ -898,7 +994,12 @@ public class ApiV1Controller : ControllerBase
                 Credit = l.Credit,
                 Note = l.Note,
                 PartnerId = l.PartnerId,
-                CostCenterId = l.CostCenterId
+                CostCenterId = l.CostCenterId,
+                BankAccountId = l.BankAccountId,
+                TaxCode = string.IsNullOrWhiteSpace(l.TaxCode) ? null : l.TaxCode.Trim(),
+                CurrencyCode = string.IsNullOrWhiteSpace(l.CurrencyCode) ? "VND" : l.CurrencyCode.Trim().ToUpperInvariant(),
+                ExchangeRate = l.ExchangeRate is > 0 ? l.ExchangeRate.Value : 1m,
+                DueDate = l.DueDate
             }).ToList()
     };
 }
@@ -920,8 +1021,31 @@ public class AccountReq
     public string? Regime { get; set; }
     public bool? IsActive { get; set; }
 }
-public class LineReq { public string? AccountCode { get; set; } public decimal Debit { get; set; } public decimal Credit { get; set; } public string? Note { get; set; } public int? PartnerId { get; set; } public int? CostCenterId { get; set; } }
-public class EntryReq { public DateTime Date { get; set; } public string? Description { get; set; } public string? RefNo { get; set; } public string? CreatedBy { get; set; } public bool SaveAsDraft { get; set; } public bool SubmitForApproval { get; set; } public List<LineReq>? Lines { get; set; } }
+public class LineReq
+{
+    public string? AccountCode { get; set; }
+    public decimal Debit { get; set; }
+    public decimal Credit { get; set; }
+    public string? Note { get; set; }
+    public int? PartnerId { get; set; }
+    public int? CostCenterId { get; set; }
+    public int? BankAccountId { get; set; }
+    public string? TaxCode { get; set; }
+    public string? CurrencyCode { get; set; }
+    public decimal? ExchangeRate { get; set; }
+    public DateTime? DueDate { get; set; }
+}
+public class EntryReq
+{
+    public DateTime Date { get; set; }
+    public string? Description { get; set; }
+    public string? RefNo { get; set; }
+    public string? EntryType { get; set; }
+    public string? CreatedBy { get; set; }
+    public bool SaveAsDraft { get; set; }
+    public bool SubmitForApproval { get; set; }
+    public List<LineReq>? Lines { get; set; }
+}
 public class SaleReq { public string? Customer { get; set; } public decimal NetAmount { get; set; } public decimal VatAmount { get; set; } public string? RefNo { get; set; } }
 public class ActorReq { public string? Actor { get; set; } }
 public class ReasonReq { public string? Actor { get; set; } public string? Reason { get; set; } }

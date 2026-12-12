@@ -227,4 +227,99 @@ public class WorkflowAndComplianceTests
             Assert.Contains("<HDon>", res.XmlContent);
         }
     }
+
+    [Fact]
+    public async Task EntryDetail_PreservesAll15JournalLineDimensions_AndLedgerFiltersWork()
+    {
+        var (db, svc, conn) = await NewSvc();
+        using (conn)
+        {
+            var partner = await db.Partners.FirstAsync();
+            var cc = await db.CostCenters.FirstAsync();
+            var bank = await db.BankAccounts.FirstAsync();
+            var due = DateTime.Today.AddDays(15);
+
+            var entryId = await svc.PostAsync(new JournalEntry
+            {
+                Date = DateTime.Today,
+                EntryType = "Standard",
+                RefNo = "REF-15D-001",
+                Description = "Chi phí đa chiều 15 trường",
+                CreatedBy = "general_acc",
+                Lines =
+                [
+                    new JournalLine
+                    {
+                        AccountCode = "641",
+                        Debit = 2_500_000m,
+                        PartnerId = partner.Id,
+                        CostCenterId = cc.Id,
+                        BankAccountId = bank.Id,
+                        TaxCode = "VAT10",
+                        CurrencyCode = "USD",
+                        ExchangeRate = 25_000m,
+                        DueDate = due,
+                        Note = "Quảng cáo đa chiều"
+                    },
+                    new JournalLine
+                    {
+                        AccountCode = "112",
+                        Credit = 2_500_000m,
+                        PartnerId = partner.Id,
+                        CostCenterId = cc.Id,
+                        BankAccountId = bank.Id,
+                        CurrencyCode = "USD",
+                        ExchangeRate = 25_000m,
+                        DueDate = due,
+                        Note = "Chi từ TK ngân hàng"
+                    }
+                ]
+            });
+
+            var detail = await svc.GetEntryDetailAsync(entryId);
+            Assert.NotNull(detail);
+            Assert.Equal(2, detail!.Entry.Lines.Count);
+            var debitLine = detail.Entry.Lines.First(l => l.Debit > 0);
+            Assert.Equal(partner.Id, debitLine.PartnerId);
+            Assert.Equal(cc.Id, debitLine.CostCenterId);
+            Assert.Equal(bank.Id, debitLine.BankAccountId);
+            Assert.Equal("VAT10", debitLine.TaxCode);
+            Assert.Equal("USD", debitLine.CurrencyCode);
+            Assert.Equal(25_000m, debitLine.ExchangeRate);
+            Assert.Equal(due.Date, debitLine.DueDate?.Date);
+
+            var filtered = await svc.LedgerFilteredAsync("641", partnerId: partner.Id, costCenterId: cc.Id);
+            Assert.NotNull(filtered);
+            Assert.Contains(filtered!.Value.rows, r => r.EntryId == entryId && r.Debit == 2_500_000m);
+        }
+    }
+
+    [Fact]
+    public async Task InvoiceDetail_ReturnsAllocationsAndLinkedEntries()
+    {
+        var (db, svc, conn) = await NewSvc();
+        using (conn)
+        {
+            var customer = await db.Partners.FirstAsync(p => p.PartnerGroup == "Customer");
+            var inv = await svc.CreateInvoiceAsync(new ArApInvoice
+            {
+                InvoiceKind = "AR",
+                PartnerId = customer.Id,
+                InvoiceNo = "HD-DETAIL-001",
+                InvoiceDate = DateTime.Today,
+                Subtotal = 8_000_000m,
+                VatRate = 10m,
+                PaymentMethod = "BankTransfer"
+            });
+            await svc.IssueInvoiceAsync(inv.Id, "arap_acc");
+            await svc.MatchPaymentAsync(inv.Id, 3_000_000m, "BankTransfer", "VCB-DETAIL", DateTime.Today, "cashier", "Đợt 1");
+
+            var detail = await svc.GetInvoiceDetailAsync(inv.Id);
+            Assert.NotNull(detail);
+            Assert.Equal("HD-DETAIL-001", detail!.Invoice.InvoiceNo);
+            Assert.NotNull(detail.Partner);
+            Assert.Single(detail.Allocations);
+            Assert.Equal(2, detail.LinkedEntries.Count); // Issue JE + MatchPayment JE
+        }
+    }
 }

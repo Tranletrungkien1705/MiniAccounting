@@ -77,7 +77,7 @@ export function TrialBalancePage({ onSelectAccount, onDownload }) {
         </div>
       </div>
 
-      <div className="table-wrap" style={{ borderLeft: 'none', borderRight: 'none', borderRadius: 0 }}>
+      <div className="table-wrap" data-no-row-detail="true" style={{ borderLeft: 'none', borderRight: 'none', borderRadius: 0 }}>
         <table>
           <thead>
             <tr>
@@ -91,7 +91,7 @@ export function TrialBalancePage({ onSelectAccount, onDownload }) {
             {slice.map(r => {
               const t = ACC_TYPE_VI[r.type] || { text: r.type, css: 'secondary' }
               return (
-                <tr key={r.code} className="clickable" onClick={() => onSelectAccount(r.code)}>
+                <tr key={r.code} className="clickable" onClick={() => onSelectAccount(r.code)} onDoubleClick={() => onSelectAccount(r.code)}>
                   <td className="mono" style={{ fontWeight: 700, color: 'var(--brand)' }}>{r.code}</td>
                   <td>{r.name}</td>
                   <td><span className={`badge ${t.css}`}>{t.text}</span></td>
@@ -191,7 +191,7 @@ export function FinancialReportsPage({ onSelectAccount, onDownload }) {
 
       <div className="two-col">
         {inc && (
-          <div className="table-wrap">
+          <div className="table-wrap" data-no-row-detail="true">
             <table>
               <thead><tr><th colSpan={2}>Báo cáo Kết quả Kinh doanh (B02-DN)</th></tr></thead>
               <tbody>
@@ -217,7 +217,7 @@ export function FinancialReportsPage({ onSelectAccount, onDownload }) {
           </div>
         )}
         {bs && (
-          <div className="table-wrap">
+          <div className="table-wrap" data-no-row-detail="true">
             <table>
               <thead><tr><th colSpan={2}>Bảng Cân đối Kế toán (B01-DN)</th></tr></thead>
               <tbody>

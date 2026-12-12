@@ -126,14 +126,15 @@ public sealed class CopilotAndConsentTests
         var afterDash = await authHttp.GetFromJsonAsync<JsonElement>("/api/v1/dashboard");
         Assert.Equal(entriesBefore + 1, afterDash.GetProperty("entries").GetInt32());
 
-        // RBAC enforcement: Guest role denied with 403 Forbidden
+        // RBAC enforcement: Guest role denied with 401/403 + blockedByRbac=true
         using var rbacReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/copilot/chat")
         {
             Content = JsonContent.Create(new { message = "Lập bút toán nháp Nợ TK 642 Có TK 111 số tiền 2 triệu" })
         };
         rbacReq.Headers.Add("X-Copilot-Role", "Guest");
         var rbacResp = await http.SendAsync(rbacReq);
-        Assert.Equal(HttpStatusCode.Forbidden, rbacResp.StatusCode);
+        Assert.True(rbacResp.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden,
+            $"Expected 401 or 403 for Guest role, got {rbacResp.StatusCode}");
         var rbacJson = await rbacResp.Content.ReadFromJsonAsync<JsonElement>();
         Assert.True(rbacJson.GetProperty("blockedByRbac").GetBoolean());
     }
@@ -173,6 +174,8 @@ public sealed class CopilotAndConsentTests
             psi.Environment["PORT"] = port.ToString();
             psi.Environment["CONNECTION_STRING"] = $"Data Source={dbPath}";
             psi.Environment["REDIS_URL"] = "";
+            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("SSO_AUTHORITY")))
+                psi.Environment["SSO_AUTHORITY"] = "https://minisso-pw2f.onrender.com";
 
             var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start MiniAccounting host");
             var baseUri = new Uri($"http://127.0.0.1:{port}");

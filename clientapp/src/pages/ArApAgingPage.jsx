@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { api, fmtDate, fmtMoney } from '../api'
 import { Flash, Icon, Modal, PaginationBar, paginateClient } from '../components/UiKit'
 import { useVinaPageExport } from '../vinacore-ui/components/VinaPageExportContext'
@@ -12,6 +13,7 @@ const INV_STATUS_VI = {
 }
 
 export function ArApAgingPage({ onOpenXml, onDownload }) {
+  const nav = useNavigate()
   const [tab, setTab] = useState('invoices') // invoices | aging
   const [kind, setKind] = useState('')
   const [agingKind, setAgingKind] = useState('AR')
@@ -164,7 +166,7 @@ export function ArApAgingPage({ onOpenXml, onDownload }) {
           </div>
           <div className="row">
             <button type="button" className="btn ghost sm" onClick={() => onOpenXml(0)}><Icon.Xml /> XML TT78 / Hilo</button>
-            <button type="button" className="btn sm" onClick={() => setShowCreate(true)}><Icon.Plus /> Lập Hóa đơn Công nợ</button>
+            <button type="button" className="btn sm" onClick={() => nav('/ar-ap/new')}><Icon.Plus /> Lập Hóa đơn Công nợ</button>
           </div>
         </div>
 
@@ -203,7 +205,7 @@ export function ArApAgingPage({ onOpenXml, onDownload }) {
               <button type="button" className="btn sm" onClick={() => { setPage(1); loadInvoices() }}>Tìm kiếm</button>
             </div>
 
-            <div className="table-wrap">
+            <div className="table-wrap" data-no-row-detail="true">
               <table>
                 <thead>
                   <tr>
@@ -216,8 +218,12 @@ export function ArApAgingPage({ onOpenXml, onDownload }) {
                   {invPaged.items.map(i => {
                     const st = INV_STATUS_VI[i.status] || { text: i.status, css: 'secondary' }
                     const remain = i.remainingAmount ?? Math.max(0, i.totalAmount - i.paidAmount)
+                    const goDetail = () => {
+                      window.getSelection?.()?.removeAllRanges()
+                      nav(`/ar-ap/${i.id}`)
+                    }
                     return (
-                      <tr key={i.id}>
+                      <tr key={i.id} className="clickable" onClick={goDetail} onDoubleClick={goDetail}>
                         <td className="mono" style={{ fontWeight: 700, color: 'var(--brand)' }}>{i.invoiceNo}</td>
                         <td><span className={`badge ${i.invoiceKind === 'AR' ? 'primary' : 'warning'}`}>{i.invoiceKind}</span></td>
                         <td>
@@ -236,8 +242,9 @@ export function ArApAgingPage({ onOpenXml, onDownload }) {
                           {!i.vatEligible && <span className="badge danger" style={{ marginLeft: 4 }}>Loại VAT</span>}
                         </td>
                         <td><span className={`badge ${st.css}`}>{st.text}</span></td>
-                        <td className="right">
+                        <td className="right" onClick={ev => ev.stopPropagation()}>
                           <div className="row" style={{ justifyContent: 'flex-end' }}>
+                            <button type="button" className="btn ghost xs" onClick={goDetail}>Chi tiết →</button>
                             {i.status === 'Draft' && (
                               <button type="button" className="btn success xs" onClick={() => issueInvoice(i)}>Phát hành</button>
                             )}
@@ -308,15 +315,15 @@ export function ArApAgingPage({ onOpenXml, onDownload }) {
                 </div>
 
                 <div className="section-h"><span>Chi tiết Hóa đơn quá hạn / chưa tất toán ({aging.invoices.length})</span></div>
-                <div className="table-wrap">
+                <div className="table-wrap" data-no-row-detail="true">
                   <table>
                     <thead>
                       <tr><th>Số HĐ</th><th>Đối tác</th><th>Ngày đến hạn</th><th className="right">Quá hạn</th><th>Nhóm tuổi nợ</th><th className="right">Còn lại</th></tr>
                     </thead>
                     <tbody>
                       {agingPaged.slice.map(r => (
-                        <tr key={r.id}>
-                          <td className="mono" style={{ fontWeight: 700 }}>{r.invoiceNo}</td>
+                        <tr key={r.id} className="clickable" onClick={() => { window.getSelection?.()?.removeAllRanges(); nav(`/ar-ap/${r.id}`) }} onDoubleClick={() => { window.getSelection?.()?.removeAllRanges(); nav(`/ar-ap/${r.id}`) }}>
+                          <td className="mono" style={{ fontWeight: 700, color: 'var(--brand)' }}>{r.invoiceNo}</td>
                           <td>{r.partnerName}</td>
                           <td>{fmtDate(r.dueDate)}</td>
                           <td className="right tnum">{r.daysPastDue} ngày</td>

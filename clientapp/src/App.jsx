@@ -7,7 +7,10 @@ import { VinaCopilotDrawer } from './vinacore-ui/components/VinaCopilotDrawer'
 import { VinaConsentCheckbox, submitVinaConsent, validateVinaConsentState } from './vinacore-ui/components/VinaConsentCheckbox'
 import { VinaPageExportProvider, useVinaPageExportContext } from './vinacore-ui/components/VinaPageExportContext'
 import { DashboardPage } from './pages/DashboardPage'
-import { EntryDrawer, EntryForm, JournalPage, LedgerDrawer, SaleForm } from './pages/JournalPage'
+import { JournalPage, SaleForm } from './pages/JournalPage'
+import { JournalDetailPage } from './pages/JournalDetailPage'
+import { AccountLedgerPage } from './pages/AccountLedgerPage'
+import { ArApDetailPage } from './pages/ArApDetailPage'
 import { FinancialReportsPage, TrialBalancePage } from './pages/ReportsPages'
 import { ArApAgingPage } from './pages/ArApAgingPage'
 import { VatWorksheetPage } from './pages/VatWorksheetPage'
@@ -65,7 +68,8 @@ function isSubLinkActive(to, loc) {
     return loc.pathname === targetPath && loc.search === `?${targetQs}`
   }
   if (targetPath === '/') return loc.pathname === '/'
-  if (targetPath === '/journal') return loc.pathname === '/journal' && !loc.search.includes('status=PendingApproval')
+  if (targetPath === '/journal') return loc.pathname.toLowerCase().startsWith('/journal') && !loc.search.includes('status=PendingApproval')
+  if (targetPath === '/ar-ap') return loc.pathname.toLowerCase().startsWith('/ar-ap')
   if (targetPath === '/control-tower') return loc.pathname === '/control-tower' && !loc.search.includes('tab=items')
   return loc.pathname === targetPath
 }
@@ -143,6 +147,9 @@ function ShellLayout({
   useEffect(() => {
     setMobileNavOpen(false)
     setExportConfig(null)
+    try { window.getSelection?.()?.removeAllRanges() } catch {}
+    const t = window.setTimeout(() => { try { window.getSelection?.()?.removeAllRanges() } catch {} }, 60)
+    return () => window.clearTimeout(t)
   }, [loc.pathname, setExportConfig])
 
   const pageMeta = useMemo(() => {
@@ -153,7 +160,12 @@ function ShellLayout({
     if (p.startsWith('/fx')) return { title: 'Đa tiền tệ & Đánh giá Tỷ giá TK 413', crumbs: ['Ghi sổ & Tài sản', 'Ngoại tệ TK 413'] }
     if (p.startsWith('/reports/cash-flow')) return { title: 'Lưu chuyển Tiền tệ B03-DN & Dự báo 13 Tuần', crumbs: ['Báo cáo & Phân tích', 'Lưu chuyển Tiền tệ B03'] }
     if (p.startsWith('/bi/cost-centers')) return { title: 'Ngân sách vs Thực chi & Lãi lỗ Đa kênh', crumbs: ['Báo cáo & Phân tích', 'Ngân sách & Thực chi'] }
+    if (p === '/journal/new') return { title: 'Lập Chứng từ Ghi sổ Đa chiều', crumbs: ['Ghi sổ & Tài sản', 'Sổ Nhật ký', 'Lập chứng từ mới'] }
+    if (p.startsWith('/journal/')) return { title: 'Chi tiết Chứng từ Ghi sổ', crumbs: ['Ghi sổ & Tài sản', 'Sổ Nhật ký', 'Chi tiết chứng từ'] }
     if (p.startsWith('/journal')) return { title: 'Sổ Nhật ký chung & Duyệt Chứng từ', crumbs: ['Ghi sổ & Tài sản', 'Sổ Nhật ký'] }
+    if (p.startsWith('/ledger/')) return { title: 'Sổ cái Tài khoản (S03b-DN)', crumbs: ['Báo cáo & Phân tích', 'Sổ cái Tài khoản'] }
+    if (p === '/ar-ap/new') return { title: 'Lập Hóa đơn Công nợ AR / AP', crumbs: ['Ghi sổ & Tài sản', 'Công nợ & Hóa đơn', 'Lập hóa đơn mới'] }
+    if (p.startsWith('/ar-ap/')) return { title: 'Chi tiết Hóa đơn Công nợ AR / AP', crumbs: ['Ghi sổ & Tài sản', 'Công nợ & Hóa đơn', 'Chi tiết hóa đơn'] }
     if (p.startsWith('/ar-ap')) return { title: 'Công nợ Phải thu (131) / Phải trả (331) & Tuổi nợ', crumbs: ['Ghi sổ & Tài sản', 'Công nợ & Tuổi nợ'] }
     if (p.startsWith('/vat')) return { title: 'Bảng kê VAT & Tờ khai 01/GTGT (TT78)', crumbs: ['Duyệt, Thuế & Khóa sổ', 'Thuế GTGT'] }
     if (p.startsWith('/trial')) return { title: 'Bảng Cân đối Số phát sinh 6 cột', crumbs: ['Báo cáo & Phân tích', 'Cân đối phát sinh'] }
@@ -448,12 +460,13 @@ function AppInner() {
     ssoPortalUrl: 'https://minisso-pw2f.onrender.com/portal'
   })
 
-  const [entryDrawerId, setEntryDrawerId] = useState(null)
-  const [ledgerCode, setLedgerCode] = useState(null)
-  const [showNewEntry, setShowNewEntry] = useState(false)
   const [showNewSale, setShowNewSale] = useState(false)
   const [xmlInvoiceId, setXmlInvoiceId] = useState(null)
   const [showCmd, setShowCmd] = useState(false)
+
+  const openEntryPage = useCallback((entryId) => nav(`/journal/${entryId}`), [nav])
+  const openNewEntryPage = useCallback(() => nav('/journal/new'), [nav])
+  const openLedgerPage = useCallback((code) => nav(`/ledger/${encodeURIComponent(code)}`), [nav])
   const [showConsent, setShowConsent] = useState(false)
   const [consentState, setConsentState] = useState({
     consentProfileAndLogin: false,
@@ -593,7 +606,6 @@ function AppInner() {
   }
 
   const afterSaved = (text) => {
-    setShowNewEntry(false)
     setShowNewSale(false)
     setGlobalMsg({ ok: true, text })
     setRefreshKey(k => k + 1)
@@ -633,7 +645,7 @@ function AppInner() {
               session={session}
               onStartSsoLogin={startSsoLogin}
               onLogout={handleLogout}
-              onOpenNewEntry={() => setShowNewEntry(true)}
+              onOpenNewEntry={openNewEntryPage}
               onOpenSale={() => setShowNewSale(true)}
               onOpenXml={(id) => setXmlInvoiceId(id || 0)}
               onOpenCmd={() => setShowCmd(true)}
@@ -646,9 +658,9 @@ function AppInner() {
             element={
               <DashboardPage
                 key={refreshKey}
-                onOpenEntry={setEntryDrawerId}
+                onOpenEntry={openEntryPage}
                 onOpenSale={() => setShowNewSale(true)}
-                onOpenNewEntry={() => setShowNewEntry(true)}
+                onOpenNewEntry={openNewEntryPage}
                 onDownload={onDownload}
                 onOpenXml={() => setXmlInvoiceId(0)}
               />
@@ -660,9 +672,9 @@ function AppInner() {
             element={
               <JournalPage
                 refreshKey={refreshKey}
-                onOpenEntry={setEntryDrawerId}
+                onOpenEntry={openEntryPage}
                 onOpenSale={() => setShowNewSale(true)}
-                onOpenNewEntry={() => setShowNewEntry(true)}
+                onOpenNewEntry={openNewEntryPage}
                 onDownload={onDownload}
               />
             }
@@ -672,24 +684,31 @@ function AppInner() {
             element={
               <JournalPage
                 refreshKey={refreshKey}
-                onOpenEntry={setEntryDrawerId}
+                onOpenEntry={openEntryPage}
                 onOpenSale={() => setShowNewSale(true)}
-                onOpenNewEntry={() => setShowNewEntry(true)}
+                onOpenNewEntry={openNewEntryPage}
                 onDownload={onDownload}
               />
             }
           />
+          <Route path="/journal/new" element={<JournalDetailPage onChanged={() => setRefreshKey(k => k + 1)} />} />
+          <Route path="/journal/:id" element={<JournalDetailPage onChanged={() => setRefreshKey(k => k + 1)} />} />
+          <Route path="/Journal/new" element={<JournalDetailPage onChanged={() => setRefreshKey(k => k + 1)} />} />
+          <Route path="/Journal/:id" element={<JournalDetailPage onChanged={() => setRefreshKey(k => k + 1)} />} />
+          <Route path="/ledger/:accountCode" element={<AccountLedgerPage />} />
           <Route path="/treasury/cash-bank" element={<TreasuryBankPage onDownload={onDownload} />} />
           <Route path="/assets/fixed-assets" element={<FixedAssetsPage onDownload={onDownload} />} />
           <Route path="/fx/revaluation" element={<FxRevaluationPage onDownload={onDownload} />} />
           <Route path="/ar-ap" element={<ArApAgingPage onOpenXml={(id) => setXmlInvoiceId(id || 0)} onDownload={onDownload} />} />
+          <Route path="/ar-ap/new" element={<ArApDetailPage onChanged={() => setRefreshKey(k => k + 1)} />} />
+          <Route path="/ar-ap/:id" element={<ArApDetailPage onChanged={() => setRefreshKey(k => k + 1)} />} />
           <Route path="/vat" element={<VatWorksheetPage onOpenXml={(id) => setXmlInvoiceId(id || 0)} onDownload={onDownload} />} />
-          <Route path="/trial" element={<TrialBalancePage onSelectAccount={setLedgerCode} onDownload={onDownload} />} />
-          <Route path="/reports" element={<FinancialReportsPage onSelectAccount={setLedgerCode} onDownload={onDownload} />} />
+          <Route path="/trial" element={<TrialBalancePage onSelectAccount={openLedgerPage} onDownload={onDownload} />} />
+          <Route path="/reports" element={<FinancialReportsPage onSelectAccount={openLedgerPage} onDownload={onDownload} />} />
           <Route path="/reports/cash-flow" element={<CashFlowPage onDownload={onDownload} />} />
           <Route path="/bi/cost-centers" element={<CostCenterBudgetPage onDownload={onDownload} />} />
-          <Route path="/accounts" element={<AccountsPage onSelectAccount={setLedgerCode} onDownload={onDownload} />} />
-          <Route path="/masters/accounts" element={<AccountsPage onSelectAccount={setLedgerCode} onDownload={onDownload} />} />
+          <Route path="/accounts" element={<AccountsPage onSelectAccount={openLedgerPage} onDownload={onDownload} />} />
+          <Route path="/masters/accounts" element={<AccountsPage onSelectAccount={openLedgerPage} onDownload={onDownload} />} />
           <Route path="/masters/partners" element={<PartnersPage onDownload={onDownload} />} />
           <Route path="/masters/cost-centers" element={<CostCentersPage onDownload={onDownload} />} />
           <Route path="/masters/periods" element={<FiscalPeriodsPage onDownload={onDownload} />} />
@@ -698,9 +717,9 @@ function AppInner() {
             element={
               <DashboardPage
                 key={refreshKey}
-                onOpenEntry={setEntryDrawerId}
+                onOpenEntry={openEntryPage}
                 onOpenSale={() => setShowNewSale(true)}
-                onOpenNewEntry={() => setShowNewEntry(true)}
+                onOpenNewEntry={openNewEntryPage}
                 onDownload={onDownload}
                 onOpenXml={() => setXmlInvoiceId(0)}
               />
@@ -709,17 +728,6 @@ function AppInner() {
         </Route>
       </Routes>
 
-      {entryDrawerId && (
-        <EntryDrawer
-          id={entryDrawerId}
-          onClose={() => setEntryDrawerId(null)}
-          onSelectAccount={(code) => { setEntryDrawerId(null); setLedgerCode(code) }}
-          onDownload={onDownload}
-          onChanged={() => setRefreshKey(k => k + 1)}
-        />
-      )}
-      {ledgerCode && <LedgerDrawer code={ledgerCode} onClose={() => setLedgerCode(null)} />}
-      {showNewEntry && <EntryForm onClose={() => setShowNewEntry(false)} onSaved={afterSaved} />}
       {showNewSale && <SaleForm onClose={() => setShowNewSale(false)} onSaved={afterSaved} />}
       {xmlInvoiceId !== null && (
         <XmlTt78Modal
@@ -731,10 +739,10 @@ function AppInner() {
       <CommandPalette
         open={showCmd}
         onClose={() => setShowCmd(false)}
-        onPickAccount={setLedgerCode}
+        onPickAccount={openLedgerPage}
         onNav={(to) => nav(to)}
         onAction={(act) => {
-          if (act === 'newEntry') setShowNewEntry(true)
+          if (act === 'newEntry') openNewEntryPage()
           else if (act === 'openXml') setXmlInvoiceId(0)
         }}
       />

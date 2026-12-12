@@ -111,14 +111,14 @@ export function AccountsPage({ onSelectAccount, onDownload }) {
         </div>
       </div>
 
-      <div className="table-wrap" style={{ borderLeft: 'none', borderRight: 'none', borderRadius: 0 }}>
+      <div className="table-wrap" data-no-row-detail="true" style={{ borderLeft: 'none', borderRight: 'none', borderRadius: 0 }}>
         <table>
           <thead><tr><th>Mã TK</th><th>Tên tài khoản</th><th>Loại</th><th>Tính chất</th><th>Ghi chú chi tiết</th><th className="right">Thao tác</th></tr></thead>
           <tbody>
             {slice.map(a => {
               const t = ACC_TYPE_VI[a.type] || { text: a.type, css: 'secondary' }
               return (
-                <tr key={a.code}>
+                <tr key={a.code} className="clickable" onDoubleClick={() => onSelectAccount(a.code)}>
                   <td className="mono clickable" style={{ fontWeight: 700, color: 'var(--brand)' }} onClick={() => onSelectAccount(a.code)}>{a.code}</td>
                   <td>
                     <div className="clickable" onClick={() => onSelectAccount(a.code)} style={{ fontWeight: 500 }}>{a.name}</div>

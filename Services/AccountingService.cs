@@ -16,7 +16,34 @@ public record TrialRow(
     decimal ClosingDebit = 0,
     decimal ClosingCredit = 0);
 
-public record LedgerRow(DateTime Date, string EntryNo, string Description, decimal Debit, decimal Credit, decimal Running);
+public record LedgerRow(
+    DateTime Date,
+    string EntryNo,
+    string Description,
+    decimal Debit,
+    decimal Credit,
+    decimal Running,
+    int EntryId = 0,
+    string? RefNo = null,
+    string? Note = null,
+    int? PartnerId = null,
+    int? CostCenterId = null,
+    string CurrencyCode = "VND",
+    decimal ExchangeRate = 1m);
+
+public record JournalEntryDetailResult(
+    JournalEntry Entry,
+    FiscalPeriod? FiscalPeriod,
+    List<ArApInvoice> LinkedInvoices,
+    List<PaymentAllocation> LinkedAllocations,
+    List<BankStatementLine> LinkedBankLines,
+    List<AuditLog> Audits);
+
+public record ArApInvoiceDetailResult(
+    ArApInvoice Invoice,
+    Partner? Partner,
+    List<PaymentAllocation> Allocations,
+    List<JournalEntry> LinkedEntries);
 
 public record IncomeStatement(
     decimal Revenue,
@@ -153,6 +180,7 @@ public interface IAccountingService
     Task<List<JournalEntry>> GetEntriesAsync(DateTime? from = null, DateTime? to = null);
     Task<PagedResult<JournalEntry>> QueryEntriesAsync(DateTime? from, DateTime? to, string? status, string? search, int page, int pageSize);
     Task<JournalEntry?> GetEntryAsync(int id);
+    Task<JournalEntryDetailResult?> GetEntryDetailAsync(int id);
     Task<int> PostAsync(JournalEntry entry);
     Task<JournalEntry> CreateDraftAsync(JournalEntry entry, bool submitForApproval = false);
     Task<JournalEntry> SubmitEntryAsync(int id, string actor);
@@ -163,6 +191,7 @@ public interface IAccountingService
     // Core Statements & Ledger
     Task<List<TrialRow>> TrialBalanceAsync(DateTime? from = null, DateTime? to = null);
     Task<(Account acc, List<LedgerRow> rows)?> LedgerAsync(string code, DateTime? from = null, DateTime? to = null);
+    Task<(Account acc, decimal openingBalance, List<LedgerRow> rows)?> LedgerFilteredAsync(string code, DateTime? from = null, DateTime? to = null, int? partnerId = null, int? costCenterId = null, int? fiscalPeriodId = null);
     Task<(decimal revenue, decimal expense, decimal cash, decimal receivable, int entries)> DashboardAsync();
     Task<int> PostSaleAsync(string customer, decimal netAmount, decimal vatAmount, string? refNo, string user);
     Task<IncomeStatement> IncomeStatementAsync(DateTime? from = null, DateTime? to = null);
@@ -189,6 +218,7 @@ public interface IAccountingService
     // AR/AP Invoices, Payment Matching, Aging & XML TT78/Hilo
     Task<PagedResult<ArApInvoice>> QueryInvoicesAsync(string? kind, string? status, int? partnerId, string? search, int page, int pageSize);
     Task<ArApInvoice?> GetInvoiceAsync(int id);
+    Task<ArApInvoiceDetailResult?> GetInvoiceDetailAsync(int id);
     Task<ArApInvoice> CreateInvoiceAsync(ArApInvoice input);
     Task<ArApInvoice> IssueInvoiceAsync(int id, string actor);
     Task<(ArApInvoice invoice, PaymentAllocation allocation)> MatchPaymentAsync(int invoiceId, decimal amount, string paymentMethod, string? bankRef, DateTime? paymentDate, string actor, string? notes);
@@ -328,6 +358,40 @@ public class AccountingService(AppDbContext db) : IAccountingService
 
     public Task<JournalEntry?> GetEntryAsync(int id) =>
         db.JournalEntries.Include(e => e.Lines).FirstOrDefaultAsync(e => e.Id == id);
+
+    public async Task<JournalEntryDetailResult?> GetEntryDetailAsync(int id)
+    {
+        var entry = await db.JournalEntries.Include(e => e.Lines).FirstOrDefaultAsync(e => e.Id == id);
+        if (entry == null) return null;
+
+        FiscalPeriod? period = entry.FiscalPeriodId.HasValue
+            ? await db.FiscalPeriods.FirstOrDefaultAsync(p => p.Id == entry.FiscalPeriodId.Value)
+            : await db.FiscalPeriods.FirstOrDefaultAsync(p => p.StartDate <= entry.Date.Date && p.EndDate >= entry.Date.Date);
+
+        var linkedInvoices = await db.ArApInvoices
+            .Where(i => i.JournalEntryId == entry.Id || (!string.IsNullOrEmpty(entry.RefNo) && i.InvoiceNo == entry.RefNo))
+            .OrderByDescending(i => i.InvoiceDate)
+            .ToListAsync();
+
+        var linkedAllocations = await db.PaymentAllocations
+            .Where(a => a.JournalEntryId == entry.Id)
+            .OrderByDescending(a => a.PaymentDate)
+            .ToListAsync();
+
+        var linkedBankLines = await db.BankStatementLines
+            .Where(b => b.MatchedEntryId == entry.Id)
+            .OrderByDescending(b => b.TxnDate)
+            .ToListAsync();
+
+        var idStr = entry.Id.ToString();
+        var audits = await db.AuditLogs
+            .Where(a => a.EntityId == entry.EntryNo || a.EntityId == idStr || a.Details.Contains(entry.EntryNo))
+            .OrderByDescending(a => a.CreatedAt)
+            .Take(50)
+            .ToListAsync();
+
+        return new JournalEntryDetailResult(entry, period, linkedInvoices, linkedAllocations, linkedBankLines, audits);
+    }
 
     private async Task ValidateJournalEntryAsync(JournalEntry entry, bool allowSoftLocked = false)
     {
@@ -503,7 +567,11 @@ public class AccountingService(AppDbContext db) : IAccountingService
                 Note = $"Đảo dòng: {l.Note ?? l.AccountCode}",
                 PartnerId = l.PartnerId,
                 CostCenterId = l.CostCenterId,
-                TaxCode = l.TaxCode
+                BankAccountId = l.BankAccountId,
+                TaxCode = l.TaxCode,
+                CurrencyCode = l.CurrencyCode,
+                ExchangeRate = l.ExchangeRate,
+                DueDate = l.DueDate
             }).ToList()
         };
 
@@ -559,29 +627,68 @@ public class AccountingService(AppDbContext db) : IAccountingService
 
     public async Task<(Account acc, List<LedgerRow> rows)?> LedgerAsync(string code, DateTime? from = null, DateTime? to = null)
     {
+        var res = await LedgerFilteredAsync(code, from, to);
+        if (res == null) return null;
+        return (res.Value.acc, res.Value.rows);
+    }
+
+    public async Task<(Account acc, decimal openingBalance, List<LedgerRow> rows)?> LedgerFilteredAsync(
+        string code, DateTime? from = null, DateTime? to = null, int? partnerId = null, int? costCenterId = null, int? fiscalPeriodId = null)
+    {
         var acc = await GetAccountAsync(code);
         if (acc == null) return null;
 
+        DateTime? effFrom = from;
+        DateTime? effTo = to;
+        if (fiscalPeriodId is > 0)
+        {
+            var fp = await db.FiscalPeriods.FirstOrDefaultAsync(p => p.Id == fiscalPeriodId.Value);
+            if (fp != null)
+            {
+                effFrom ??= fp.StartDate;
+                effTo ??= fp.EndDate;
+            }
+        }
+
         var lines = await db.JournalLines.Include(l => l.JournalEntry)
             .Where(l => l.AccountCode == code).ToListAsync();
-        var ordered = lines
-            .Where(l => IsEffectiveInGl(l.JournalEntry))
-            .OrderBy(l => l.JournalEntry.Date).ThenBy(l => l.JournalEntryId).ToList();
+        var filtered = lines.Where(l => IsEffectiveInGl(l.JournalEntry));
+        if (partnerId is > 0) filtered = filtered.Where(l => l.PartnerId == partnerId.Value);
+        if (costCenterId is > 0) filtered = filtered.Where(l => l.CostCenterId == costCenterId.Value);
 
+        var ordered = filtered
+            .OrderBy(l => l.JournalEntry.Date).ThenBy(l => l.JournalEntryId).ThenBy(l => l.Id).ToList();
+
+        decimal opening = 0;
         decimal running = 0;
         var rows = new List<LedgerRow>();
         foreach (var l in ordered)
         {
-            if (from.HasValue && l.JournalEntry.Date < from.Value)
+            var delta = acc.IsDebitNormal ? l.Debit - l.Credit : l.Credit - l.Debit;
+            if (effFrom.HasValue && l.JournalEntry.Date < effFrom.Value)
             {
-                running += acc.IsDebitNormal ? l.Debit - l.Credit : l.Credit - l.Debit;
+                opening += delta;
+                running += delta;
                 continue;
             }
-            if (to.HasValue && l.JournalEntry.Date > to.Value) continue;
-            running += acc.IsDebitNormal ? l.Debit - l.Credit : l.Credit - l.Debit;
-            rows.Add(new LedgerRow(l.JournalEntry.Date, l.JournalEntry.EntryNo, l.JournalEntry.Description, l.Debit, l.Credit, running));
+            if (effTo.HasValue && l.JournalEntry.Date > effTo.Value) continue;
+            running += delta;
+            rows.Add(new LedgerRow(
+                l.JournalEntry.Date,
+                l.JournalEntry.EntryNo,
+                l.JournalEntry.Description,
+                l.Debit,
+                l.Credit,
+                running,
+                l.JournalEntryId,
+                l.JournalEntry.RefNo,
+                l.Note,
+                l.PartnerId,
+                l.CostCenterId,
+                string.IsNullOrWhiteSpace(l.CurrencyCode) ? "VND" : l.CurrencyCode,
+                l.ExchangeRate == 0 ? 1m : l.ExchangeRate));
         }
-        return (acc, rows);
+        return (acc, opening, rows);
     }
 
     public async Task<(decimal revenue, decimal expense, decimal cash, decimal receivable, int entries)> DashboardAsync()
@@ -1077,6 +1184,35 @@ public class AccountingService(AppDbContext db) : IAccountingService
 
     public Task<ArApInvoice?> GetInvoiceAsync(int id) =>
         db.ArApInvoices.FirstOrDefaultAsync(i => i.Id == id);
+
+    public async Task<ArApInvoiceDetailResult?> GetInvoiceDetailAsync(int id)
+    {
+        var inv = await db.ArApInvoices.FirstOrDefaultAsync(i => i.Id == id);
+        if (inv == null) return null;
+
+        var partner = await db.Partners.FirstOrDefaultAsync(p => p.Id == inv.PartnerId);
+        var allocations = await db.PaymentAllocations
+            .Where(a => a.InvoiceId == inv.Id)
+            .OrderByDescending(a => a.PaymentDate)
+            .ThenByDescending(a => a.Id)
+            .ToListAsync();
+
+        var jeIds = new HashSet<int>();
+        if (inv.JournalEntryId.HasValue) jeIds.Add(inv.JournalEntryId.Value);
+        foreach (var a in allocations)
+        {
+            if (a.JournalEntryId.HasValue) jeIds.Add(a.JournalEntryId.Value);
+        }
+
+        var linkedEntries = jeIds.Count > 0
+            ? await db.JournalEntries.Include(e => e.Lines)
+                .Where(e => jeIds.Contains(e.Id))
+                .OrderByDescending(e => e.Date).ThenByDescending(e => e.Id)
+                .ToListAsync()
+            : [];
+
+        return new ArApInvoiceDetailResult(inv, partner, allocations, linkedEntries);
+    }
 
     public async Task<ArApInvoice> CreateInvoiceAsync(ArApInvoice input)
     {

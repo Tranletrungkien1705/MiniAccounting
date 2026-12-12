@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api, fmtDate, fmtMoney } from '../api'
 import { Drawer, ENTRY_STATUS_VI, Flash, Icon, Modal, PaginationBar, downloadCsv } from '../components/UiKit'
 import { useVinaPageExport } from '../vinacore-ui/components/VinaPageExportContext'
@@ -280,6 +280,7 @@ export function SaleForm({ onClose, onSaved }) {
 }
 
 export function JournalPage({ refreshKey, onOpenEntry, onOpenSale, onOpenNewEntry, onDownload }) {
+  const nav = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const [paged, setPaged] = useState({ items: [], total: 0, page: 1, pageSize: 15 })
   const [q, setQ] = useState('')
@@ -345,7 +346,7 @@ export function JournalPage({ refreshKey, onOpenEntry, onOpenSale, onOpenNewEntr
         </div>
         <div className="row">
           <button type="button" className="btn ghost sm" onClick={onOpenSale}>+ Ghi doanh thu</button>
-          <button type="button" className="btn sm" onClick={onOpenNewEntry}><Icon.Plus /> Định khoản mới</button>
+          <button type="button" className="btn sm" onClick={() => (onOpenNewEntry ? onOpenNewEntry() : nav('/journal/new'))}><Icon.Plus /> Lập chứng từ</button>
         </div>
       </div>
 
@@ -392,7 +393,7 @@ export function JournalPage({ refreshKey, onOpenEntry, onOpenSale, onOpenNewEntr
         </div>
       </div>
 
-      <div className="table-wrap" style={{ borderLeft: 'none', borderRight: 'none', borderRadius: 0 }}>
+      <div className="table-wrap" data-no-row-detail="true" style={{ borderLeft: 'none', borderRight: 'none', borderRadius: 0 }}>
         <table>
           <thead>
             <tr><th>Số BT</th><th>Ngày</th><th>Trạng thái</th><th>Diễn giải nghiệp vụ</th><th>Chứng từ gốc</th><th className="center">Dòng</th><th className="right">Phát sinh Nợ/Có</th><th className="right">Thao tác</th></tr>
@@ -400,8 +401,13 @@ export function JournalPage({ refreshKey, onOpenEntry, onOpenSale, onOpenNewEntr
           <tbody>
             {paged.items.map(e => {
               const st = ENTRY_STATUS_VI[e.status] || { text: e.status || 'Posted', css: 'success' }
+              const goDetail = () => {
+                window.getSelection?.()?.removeAllRanges()
+                if (onOpenEntry) onOpenEntry(e.id)
+                else nav(`/journal/${e.id}`)
+              }
               return (
-                <tr key={e.id} className="clickable" onClick={() => onOpenEntry(e.id)}>
+                <tr key={e.id} className="clickable" onClick={goDetail} onDoubleClick={goDetail}>
                   <td className="mono" style={{ fontWeight: 700, color: 'var(--brand)' }}>{e.entryNo}</td>
                   <td>{fmtDate(e.date)}</td>
                   <td><span className={`badge ${st.css}`}>{st.text}</span></td>
@@ -410,7 +416,10 @@ export function JournalPage({ refreshKey, onOpenEntry, onOpenSale, onOpenNewEntr
                   <td className="center"><span className="badge secondary">{e.lines}</span></td>
                   <td className="right tnum" style={{ fontWeight: 700 }}>{fmtMoney(e.totalDebit)}</td>
                   <td className="right" onClick={ev => ev.stopPropagation()}>
-                    <button type="button" className="btn ghost xs" onClick={() => onDownload(() => api.exportVoucherPdf(e.id, e.entryNo))}><Icon.Download /> In Phiếu (.pdf)</button>
+                    <div className="row" style={{ justifyContent: 'flex-end' }}>
+                      <button type="button" className="btn ghost xs" onClick={goDetail}>Chi tiết →</button>
+                      <button type="button" className="btn ghost xs" onClick={() => onDownload(() => api.exportVoucherPdf(e.id, e.entryNo))}><Icon.Download /> In Phiếu (.pdf)</button>
+                    </div>
                   </td>
                 </tr>
               )

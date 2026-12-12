@@ -14,7 +14,7 @@ async function req(path, opts = {}) {
   return { data, cache: res.headers.get('X-Cache') }
 }
 
-async function downloadBlob(path, fallbackFilename, opts = {}) {
+async function fetchBlob(path, opts = {}) {
   const headers = opts.body !== undefined ? { 'Content-Type': 'application/json' } : {}
   const res = await fetch(base + path, {
     method: opts.method || 'GET',
@@ -36,11 +36,16 @@ async function downloadBlob(path, fallbackFilename, opts = {}) {
   const blob = await res.blob()
   const disp = res.headers.get('Content-Disposition') || ''
   const match = /filename\*=UTF-8''([^;]+)|filename="?([^";]+)"?/i.exec(disp)
-  const filename = match ? decodeURIComponent(match[1] || match[2]) : fallbackFilename
+  const filename = match ? decodeURIComponent(match[1] || match[2]) : ''
+  return { blob, filename }
+}
+
+async function downloadBlob(path, fallbackFilename, opts = {}) {
+  const { blob, filename } = await fetchBlob(path, opts)
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = filename
+  a.download = filename || fallbackFilename
   document.body.appendChild(a)
   a.click()
   a.remove()
@@ -110,6 +115,7 @@ export const api = {
 
   // AR/AP Invoices, Matching, Aging, XML TT78/Hilo
   invoices: (p) => req(`/ar-ap/invoices${qs(p)}`),
+  invoiceDetail: (id) => req(`/ar-ap/invoices/${id}`),
   createInvoice: (b) => req('/ar-ap/invoices', { method: 'POST', body: b }),
   issueInvoice: (id, actor) => req(`/ar-ap/invoices/${id}/issue`, { method: 'POST', body: { actor } }),
   matchPayment: (id, b) => req(`/ar-ap/invoices/${id}/match-payment`, { method: 'POST', body: b }),
@@ -169,10 +175,26 @@ export const api = {
   ingestEvent: (b) => req('/integrations/events', { method: 'POST', body: b }),
 
   // Exports (ClosedXML + PdfSharpCore 1.3.65)
+  fetchBlob,
   downloadBlob,
   exportLedgerXlsx: (p) => downloadBlob(`/export/ledger.xlsx${qs(p)}`, 'so-ke-toan-tt133.xlsx'),
   exportReportsPdf: (p) => downloadBlob(`/export/reports.pdf${qs(p)}`, 'bao-cao-tai-chinh-tt133.pdf'),
   exportVoucherPdf: (id, entryNo) => downloadBlob(`/export/entries/${id}/voucher.pdf`, `${entryNo || `phieu-ke-toan-${id}`}.pdf`),
+  fetchVoucherPdfBlob: (id) => fetchBlob(`/export/entries/${id}/voucher.pdf`),
+  fetchTablePdfBlob: (title, columns, rows, customFileBase) => {
+    const slug = (customFileBase || title || 'du-lieu-ke-toan')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/(^-|-$)/g, '')
+    const fileName = `${slug || 'du-lieu-ke-toan'}.pdf`
+    return fetchBlob('/export/table.pdf', {
+      method: 'POST',
+      body: { title, sheetName: slug || 'DuLieuKeToan', fileName, columns, rows }
+    })
+  },
   exportPartnersXlsx: () => downloadBlob('/export/partners.xlsx', 'doi-tac-cong-no.xlsx'),
   exportPartnersPdf: () => downloadBlob('/export/partners.pdf', 'doi-tac-cong-no.pdf'),
   exportAgingXlsx: (p) => downloadBlob(`/export/aging.xlsx${qs(p)}`, 'tuoi-no-cong-no.xlsx'),

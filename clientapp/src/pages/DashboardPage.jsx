@@ -240,14 +240,14 @@ export function DashboardPage({ onOpenEntry, onOpenSale, onOpenNewEntry, onDownl
           </div>
           <Link to="/journal" className="btn ghost sm">Mở toàn bộ Sổ Nhật ký →</Link>
         </div>
-        <div className="table-wrap">
+        <div className="table-wrap" data-no-row-detail="true">
           <table>
             <thead><tr><th>Số BT</th><th>Ngày</th><th>Trạng thái</th><th>Diễn giải</th><th>Chứng từ</th><th className="center">Dòng</th><th className="right">Giá trị</th><th className="right">Thao tác</th></tr></thead>
             <tbody>
               {entries.map(e => {
                 const st = ENTRY_STATUS_VI[e.status] || { text: e.status || 'Đã ghi sổ', css: 'success' }
                 return (
-                  <tr key={e.id} className="clickable" onClick={() => onOpenEntry(e.id)}>
+                  <tr key={e.id} className="clickable" onClick={() => onOpenEntry(e.id)} onDoubleClick={() => onOpenEntry(e.id)}>
                     <td className="mono" style={{ fontWeight: 700, color: 'var(--brand)' }}>{e.entryNo}</td>
                     <td>{fmtDate(e.date)}</td>
                     <td><span className={`badge ${st.css}`}>{st.text}</span></td>
