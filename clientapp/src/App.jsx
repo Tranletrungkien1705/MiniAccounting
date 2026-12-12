@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { Routes, Route, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Routes, Route, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api } from './api'
 import { Flash, Icon, Modal, XmlTt78Modal } from './components/UiKit'
-import { VinaAppSwitcherButton, VinaNotifBell, VinaRowDetailHost, VinaLanguageSwitcher } from './vinacore-ui/index.js'
+import { VinaNotifBell, VinaRowDetailHost, VinaLanguageSwitcher } from './vinacore-ui/index.js'
+import { VinaSkyTopbar } from './vinacore-ui/components/VinaSkyTopbar.jsx'
 import { VinaCopilotDrawer } from './vinacore-ui/components/VinaCopilotDrawer'
 import { VinaConsentCheckbox, submitVinaConsent, validateVinaConsentState } from './vinacore-ui/components/VinaConsentCheckbox'
 import { VinaPageExportProvider, useVinaPageExportContext } from './vinacore-ui/components/VinaPageExportContext'
@@ -136,16 +137,10 @@ function ShellLayout({
   const loc = useLocation()
   const nav = useNavigate()
   const { exportConfig, setExportConfig } = useVinaPageExportContext()
-  const [sidebarFilter, setSidebarFilter] = useState('')
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
-  const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [sessionModalOpen, setSessionModalOpen] = useState(false)
   const [exportBusy, setExportBusy] = useState('')
 
-  const [openGroups, setOpenGroups] = useState({})
-
   useEffect(() => {
-    setMobileNavOpen(false)
     setExportConfig(null)
     try { window.getSelection?.()?.removeAllRanges() } catch {}
     const t = window.setTimeout(() => { try { window.getSelection?.()?.removeAllRanges() } catch {} }, 60)
@@ -177,14 +172,37 @@ function ShellLayout({
     return { title: 'Tổng quan Tài chính Doanh nghiệp', crumbs: ['Tổng quan', 'Bảng điều khiển'] }
   }, [loc.pathname, org])
 
-  const filteredModules = useMemo(() => {
-    const f = sidebarFilter.trim().toLowerCase()
-    if (!f) return MODULES
-    return MODULES.map(m => ({
-      ...m,
-      items: m.items.filter(it => it.label.toLowerCase().includes(f) || m.label.toLowerCase().includes(f))
-    })).filter(m => m.items.length > 0)
-  }, [sidebarFilter])
+  const skyGroups = useMemo(() => {
+    return MODULES.map(m => {
+      const items = m.items.map((it, idx) => {
+        if (it.action) {
+          return {
+            id: `${m.key}-act-${idx}`,
+            label: it.label,
+            onClick: () => {
+              if (it.action === 'newEntry') onOpenNewEntry()
+              else if (it.action === 'newSale') onOpenSale()
+              else if (it.action === 'openXml') onOpenXml(0)
+            }
+          }
+        }
+        return {
+          id: `${m.key}-${it.to}`,
+          label: it.label,
+          to: it.to,
+          active: isSubLinkActive(it.to, loc)
+        }
+      })
+      if (m.key === 'control') {
+        items.push({
+          id: 'control-consent',
+          label: 'Quyền riêng tư (NĐ 13)',
+          onClick: onOpenConsent
+        })
+      }
+      return { id: m.key, label: m.label, items }
+    })
+  }, [loc, onOpenNewEntry, onOpenSale, onOpenXml, onOpenConsent])
 
   const handleScreenExport = async (kind) => {
     if (exportBusy) return
@@ -206,188 +224,77 @@ function ShellLayout({
 
   const ssoAuthority = session?.ssoAuthority || 'https://minisso-pw2f.onrender.com'
   const ssoRegisterUrl = session?.ssoRegisterUrl || `${ssoAuthority}/register`
-  const ssoPortalUrl = session?.ssoPortalUrl || `${ssoAuthority}/portal`
 
   return (
-    <div className="vc-shell">
+    <div className="vsky-shell">
       <VinaRowDetailHost />
-      <header className="vc-topbar">
-        <div className="vc-topbar-left">
-          <button
-            type="button"
-            className="vc-hamburger-btn acc-hamburger-btn"
-            aria-label="Mở menu điều hướng"
-            aria-expanded={mobileNavOpen}
-            onClick={() => setMobileNavOpen(v => !v)}
-          >
-            <Icon.Menu />
-          </button>
-          <button
-            type="button"
-            className="vc-tb-btn vc-tb-icon acc-collapse-toggle"
-            aria-label={sidebarCollapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'}
-            title={sidebarCollapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'}
-            onClick={() => setSidebarCollapsed(v => !v)}
-          >
-            {sidebarCollapsed ? <Icon.PanelLeftOpen /> : <Icon.PanelLeftClose />}
-          </button>
-          <VinaAppSwitcherButton />
-          <div className="vc-brand" onClick={() => { nav('/'); setMobileNavOpen(false) }}>
-            <div className="vc-brand-mark"><Icon.Ledger /></div>
-            <div style={{ minWidth: 0 }}>
-              <div className="vc-brand-name">MiniAccounting</div>
-              <div className="vc-brand-sub">{org?.accountingRegime || 'TT133'} · VinaCore ERP</div>
-            </div>
-          </div>
-
-          <div className="vc-top-context" aria-label="Vị trí màn hình hiện tại">
-            <span className="vc-top-crumb-group">{pageMeta.crumbs[0]}</span>
-            <span className="vc-top-crumb-sep">/</span>
-            <strong className="vc-top-crumb-page">{pageMeta.crumbs[1]}</strong>
-          </div>
-        </div>
-
-        <div className="vc-top-right">
-          <VinaNotifBell />
-          <VinaLanguageSwitcher />
-          <button type="button" className="vc-top-btn acc-cmd-btn" onClick={onOpenCmd} title="Tìm kiếm nhanh (Ctrl+K)">
-            <Icon.Search /> <span className="vc-kbd">Ctrl+K</span>
-          </button>
-          <button
-            type="button"
-            className="vc-top-btn acc-user-btn"
-            onClick={() => (session?.authenticated ? setSessionModalOpen(true) : onStartSsoLogin())}
-          >
-            {session?.authenticated
-              ? `${session.tenant ? `[${session.tenant}] ` : ''}${session.name || session.email || 'Tài khoản'}`
-              : 'Đăng nhập MiniSSO'}
-          </button>
-          {session?.authenticated ? (
-            <button type="button" className="vc-top-btn" onClick={onLogout}>
-              Đăng xuất
+      <VinaSkyTopbar
+        brandName="MiniAccounting"
+        brandSub={org?.accountingRegime || 'TT133'}
+        brandMark="MA"
+        brandIcon={<Icon.Ledger />}
+        onBrandClick={() => nav('/')}
+        groups={skyGroups}
+        activePath={loc.pathname}
+        onNavigate={(item) => { if (item?.to) nav(item.to) }}
+        showAppSwitcher={true}
+        rightSlot={
+          <>
+            <VinaNotifBell />
+            <VinaLanguageSwitcher />
+            <button type="button" className="vc-top-btn acc-cmd-btn" onClick={onOpenCmd} title="Tìm kiếm nhanh (Ctrl+K)">
+              <Icon.Search /> <span className="vc-kbd">Ctrl+K</span>
             </button>
-          ) : (
-            <a href={ssoRegisterUrl} className="vc-top-btn">
-              Đăng ký
-            </a>
-          )}
-        </div>
-      </header>
-
-      {mobileNavOpen ? (
-        <div className="vc-mobile-backdrop" onClick={() => setMobileNavOpen(false)} />
-      ) : null}
-
-      <div className="vc-body">
-        <aside className={`vc-sidebar ${sidebarCollapsed ? 'collapsed' : ''} ${mobileNavOpen ? 'mobile-open' : ''}`}>
-          <div className="vc-sidebar-head">
-            <span className="vc-sidebar-title">Phân hệ &amp; Danh mục</span>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <button
-                type="button"
-                className="vc-sidebar-close acc-mobile-close"
-                aria-label="Đóng menu"
-                onClick={() => setMobileNavOpen(false)}
-              >
-                <Icon.Close />
-              </button>
-            </div>
-          </div>
-          <div className="vc-sidebar-search">
-            <input placeholder="Tìm nhanh trong menu..." value={sidebarFilter} onChange={e => setSidebarFilter(e.target.value)} />
-          </div>
-          <nav className="vc-subnav">
-            {filteredModules.map(m => {
-              const isOpen = sidebarFilter.trim() ? true : !!openGroups[m.key]
-              return (
-              <div key={m.key} className="vc-nav-group">
-                <button
-                  type="button"
-                  className="vc-group-btn"
-                  aria-expanded={isOpen}
-                  onClick={() => setOpenGroups(prev => ({ ...prev, [m.key]: !prev[m.key] }))}
-                >
-                  <span className="vc-group-label">
-                    <span className="vc-group-ico" aria-hidden="true"><m.icon /></span>
-                    <span>{m.label}</span>
-                  </span>
-                  <span aria-hidden="true" className="vc-group-chev">
-                    {isOpen ? <Icon.ChevronDown /> : <Icon.ChevronRight />}
-                  </span>
-                </button>
-                {isOpen && m.items.map((it, i) => (
-                  it.action ? (
-                    <button
-                      type="button"
-                      key={i}
-                      className="vc-sublink"
-                      onClick={() => {
-                        setMobileNavOpen(false)
-                        if (it.action === 'newEntry') onOpenNewEntry()
-                        else if (it.action === 'newSale') onOpenSale()
-                        else if (it.action === 'openXml') onOpenXml(0)
-                      }}
-                    >
-                      <Icon.Plus /> <span>{it.label}</span>
-                    </button>
-                  ) : (
-                    <NavLink
-                      key={it.to}
-                      to={it.to}
-                      className={() => `vc-sublink ${isSubLinkActive(it.to, loc) ? 'active' : ''}`}
-                      onClick={() => setMobileNavOpen(false)}
-                    >
-                      <m.icon /> <span>{it.label}</span>
-                    </NavLink>
-                  )
-                ))}
-              </div>
-              )
-            })}
-          </nav>
-          <div className="vc-sidebar-foot">
-            <a href={ssoPortalUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--brand)', fontWeight: 600, textDecoration: 'none' }}>
-              ← Cổng 39 App
-            </a>
             <button
               type="button"
-              className="btn xs ghost"
-              onClick={() => { onOpenConsent(); setMobileNavOpen(false) }}
+              className="vc-top-btn acc-user-btn"
+              onClick={() => (session?.authenticated ? setSessionModalOpen(true) : onStartSsoLogin())}
             >
-              Quyền riêng tư (NĐ 13)
+              {session?.authenticated
+                ? `${session.tenant ? `[${session.tenant}] ` : ''}${session.name || session.email || 'Tài khoản'}`
+                : 'Đăng nhập MiniSSO'}
             </button>
-          </div>
-        </aside>
+            {session?.authenticated ? (
+              <button type="button" className="vc-top-btn" onClick={onLogout}>
+                Đăng xuất
+              </button>
+            ) : (
+              <a href={ssoRegisterUrl} className="vc-top-btn">
+                Đăng ký
+              </a>
+            )}
+          </>
+        }
+      />
 
-        <main className="vc-main">
-          <div className="vc-subbar">
-            <div className="breadcrumb">
-              {pageMeta.crumbs.map((c, i) => <span key={i}>{i > 0 && ' / '}{i === pageMeta.crumbs.length - 1 ? <strong>{c}</strong> : c}</span>)}
-            </div>
-            <div className="row">
-              {cacheHdr && <span className={`badge ${cacheHdr === 'HIT' ? 'success' : 'secondary'}`}>Cache: {cacheHdr}</span>}
-              <span className="badge primary">{org?.accountingRegime || 'TT133'}</span>
-              {exportConfig?.onExportExcel ? (
-                <button type="button" className="btn ghost sm" disabled={!!exportBusy} onClick={() => handleScreenExport('xlsx')}>
-                  <Icon.Download /> {exportBusy === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}
-                </button>
-              ) : null}
-              {exportConfig?.onExportPdf ? (
-                <button type="button" className="btn ghost sm" disabled={!!exportBusy} onClick={() => handleScreenExport('pdf')}>
-                  <Icon.Download /> {exportBusy === 'pdf' ? 'Đang tạo...' : 'In / Tải PDF'}
-                </button>
-              ) : null}
-              <button type="button" className="btn ghost sm" onClick={onOpenSale}>+ Ghi doanh thu</button>
-              <button type="button" className="btn sm" onClick={onOpenNewEntry}><Icon.Plus /> Định khoản mới</button>
-            </div>
+      <main className="vsky-main is-flush">
+        <div className="vc-subbar">
+          <div className="breadcrumb">
+            {pageMeta.crumbs.map((c, i) => <span key={i}>{i > 0 && ' / '}{i === pageMeta.crumbs.length - 1 ? <strong>{c}</strong> : c}</span>)}
           </div>
+          <div className="row">
+            {cacheHdr && <span className={`badge ${cacheHdr === 'HIT' ? 'success' : 'secondary'}`}>Cache: {cacheHdr}</span>}
+            <span className="badge primary">{org?.accountingRegime || 'TT133'}</span>
+            {exportConfig?.onExportExcel ? (
+              <button type="button" className="btn ghost sm" disabled={!!exportBusy} onClick={() => handleScreenExport('xlsx')}>
+                <Icon.Download /> {exportBusy === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}
+              </button>
+            ) : null}
+            {exportConfig?.onExportPdf ? (
+              <button type="button" className="btn ghost sm" disabled={!!exportBusy} onClick={() => handleScreenExport('pdf')}>
+                <Icon.Download /> {exportBusy === 'pdf' ? 'Đang tạo...' : 'In / Tải PDF'}
+              </button>
+            ) : null}
+            <button type="button" className="btn ghost sm" onClick={onOpenSale}>+ Ghi doanh thu</button>
+            <button type="button" className="btn sm" onClick={onOpenNewEntry}><Icon.Plus /> Định khoản mới</button>
+          </div>
+        </div>
 
-          <div className="content-body">
-            <Flash msg={globalMsg} onClose={clearMsg} />
-            <Outlet />
-          </div>
-        </main>
-      </div>
+        <div className="content-body">
+          <Flash msg={globalMsg} onClose={clearMsg} />
+          <Outlet />
+        </div>
+      </main>
 
       {sessionModalOpen && (
         <Modal
