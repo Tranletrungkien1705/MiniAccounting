@@ -30,7 +30,7 @@ async function fetchBlob(path, opts = {}) {
         const parsed = JSON.parse(text)
         if (parsed?.error) errMsg = parsed.error
       }
-    } catch { /* ignore */ }
+    } catch (err) { console.warn('[VinaCore]', err?.message || err); }
     throw new Error(errMsg)
   }
   const blob = await res.blob()
