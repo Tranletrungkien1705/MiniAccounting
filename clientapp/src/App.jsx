@@ -14,7 +14,9 @@ import { AccountLedgerPage } from './pages/AccountLedgerPage'
 import { ArApDetailPage } from './pages/ArApDetailPage'
 import { FinancialReportsPage, TrialBalancePage } from './pages/ReportsPages'
 import { ArApAgingPage } from './pages/ArApAgingPage'
+import { DunningChasePage } from './pages/DunningChasePage'
 import { VatWorksheetPage } from './pages/VatWorksheetPage'
+import { Vat01CrossCheckPage } from './pages/Vat01CrossCheckPage'
 import { AccountsPage, CostCentersPage, FiscalPeriodsPage, PartnersPage } from './pages/MasterDataPages'
 import { FixedAssetsPage, FxRevaluationPage, TreasuryBankPage } from './pages/AssetsTreasuryPages'
 import { CashFlowPage, ControlTowerPage, CostCenterBudgetPage } from './pages/BiCashFlowControlPages'
@@ -37,6 +39,7 @@ const MODULES = [
       { label: 'Sổ Quỹ S07 & TGNH S08', to: '/treasury/cash-bank' },
       { label: 'TSCĐ 211 & Khấu hao TT45', to: '/assets/fixed-assets' },
       { label: 'Công nợ phải thu / phải trả & Hóa đơn', to: '/ar-ap' },
+      { label: 'Nhắc nợ tự động & VietQR', to: '/dunning-chase' },
       { label: 'Ngoại tệ & Đánh giá TK 413', to: '/fx/revaluation' },
       { label: 'Ghi bút toán mới', action: 'newEntry' },
       { label: 'Ghi doanh thu bán hàng', action: 'newSale' }
@@ -47,6 +50,7 @@ const MODULES = [
     items: [
       { label: 'Duyệt chứng từ (người lập ≠ người duyệt)', to: '/journal?status=PendingApproval' },
       { label: 'VAT (1331/3331) & 01/GTGT', to: '/vat' },
+      { label: 'Đối soát 01/GTGT & MST Rủi ro', to: '/vat-crosscheck' },
       { label: 'Hóa đơn XML TT78 / Hilo', action: 'openXml' },
       { label: 'Khóa sổ Kỳ & Checklist 9B', to: '/masters/periods' },
       { label: 'Trung tâm đối soát sổ cái', to: '/control-tower' }
@@ -91,7 +95,9 @@ function CommandPalette({ open, onClose, onPickAccount, onNav, onAction }) {
     { label: 'TSCĐ 211 / CCDC 242 & Khấu hao TT45', to: '/assets/fixed-assets' },
     { label: 'Đa tiền tệ & Đánh giá lại TK 413', to: '/fx/revaluation' },
     { label: 'Công nợ phải thu / phải trả & Tuổi nợ', to: '/ar-ap' },
+    { label: 'Nhắc nợ tự động & VietQR (Đa cấp)', to: '/dunning-chase' },
     { label: 'Bảng kê VAT & Tờ khai 01/GTGT', to: '/vat' },
+    { label: 'Đối soát 01/GTGT & MST Rủi ro (HTKK XML)', to: '/vat-crosscheck' },
     { label: 'Cân đối số phát sinh 6 cột', to: '/trial' },
     { label: 'Báo cáo tài chính B01 & B02', to: '/reports' },
     { label: 'Báo cáo Lưu chuyển Tiền tệ B03-DN', to: '/reports/cash-flow' },
@@ -162,6 +168,8 @@ function ShellLayout({
     if (p === '/ar-ap/new') return { title: 'Lập Hóa đơn Công nợ AR / AP', crumbs: ['Ghi sổ & Tài sản', 'Công nợ & Hóa đơn', 'Lập hóa đơn mới'] }
     if (p.startsWith('/ar-ap/')) return { title: 'Chi tiết Hóa đơn Công nợ AR / AP', crumbs: ['Ghi sổ & Tài sản', 'Công nợ & Hóa đơn', 'Chi tiết hóa đơn'] }
     if (p.startsWith('/ar-ap')) return { title: 'Công nợ Phải thu (131) / Phải trả (331) & Tuổi nợ', crumbs: ['Ghi sổ & Tài sản', 'Công nợ & Tuổi nợ'] }
+    if (p.startsWith('/dunning-chase')) return { title: 'Nhắc nợ Tự động Đa cấp & VietQR Overdue Chase', crumbs: ['Ghi sổ & Tài sản', 'Nhắc nợ tự động & VietQR'] }
+    if (p.startsWith('/vat-crosscheck')) return { title: 'Đối soát 01/GTGT (Sổ 133/3331 ↔ CQT) & MST Rủi ro', crumbs: ['Duyệt, Thuế & Khóa sổ', 'Đối soát 01/GTGT & MST Rủi ro'] }
     if (p.startsWith('/vat')) return { title: 'Bảng kê VAT & Tờ khai 01/GTGT (TT78)', crumbs: ['Duyệt, Thuế & Khóa sổ', 'Thuế GTGT'] }
     if (p.startsWith('/trial')) return { title: 'Bảng Cân đối Số phát sinh 6 cột', crumbs: ['Báo cáo & Phân tích', 'Cân đối phát sinh'] }
     if (p.startsWith('/reports')) return { title: 'Báo cáo Tài chính B02-DN & B01-DN', crumbs: ['Báo cáo & Phân tích', 'BCTC B02/B01'] }
@@ -609,7 +617,9 @@ function AppInner() {
           <Route path="/ar-ap" element={<ArApAgingPage onOpenXml={(id) => setXmlInvoiceId(id || 0)} onDownload={onDownload} />} />
           <Route path="/ar-ap/new" element={<ArApDetailPage onChanged={() => setRefreshKey(k => k + 1)} />} />
           <Route path="/ar-ap/:id" element={<ArApDetailPage onChanged={() => setRefreshKey(k => k + 1)} />} />
+          <Route path="/dunning-chase" element={<DunningChasePage />} />
           <Route path="/vat" element={<VatWorksheetPage onOpenXml={(id) => setXmlInvoiceId(id || 0)} onDownload={onDownload} />} />
+          <Route path="/vat-crosscheck" element={<Vat01CrossCheckPage />} />
           <Route path="/trial" element={<TrialBalancePage onSelectAccount={openLedgerPage} onDownload={onDownload} />} />
           <Route path="/reports" element={<FinancialReportsPage onSelectAccount={openLedgerPage} onDownload={onDownload} />} />
           <Route path="/reports/cash-flow" element={<CashFlowPage onDownload={onDownload} />} />

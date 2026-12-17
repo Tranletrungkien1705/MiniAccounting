@@ -9,7 +9,28 @@ export default defineConfig({
     sourcemap: false,
     outDir: '../wwwroot',
     emptyOutDir: false,
-    assetsDir: 'assets'
+    assetsDir: 'assets',
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          const p = id.replace(/\\/g, '/')
+          if (p.includes('/node_modules/')) {
+            if (
+              p.includes('/node_modules/react/') ||
+              p.includes('/node_modules/react-dom/') ||
+              p.includes('/node_modules/react-router') ||
+              p.includes('/node_modules/scheduler/') ||
+              p.includes('/node_modules/@remix-run/')
+            ) {
+              return 'vendor-react'
+            }
+            return 'vendor-misc'
+          }
+          if (p.includes('/vinacore-ui/')) return 'vendor-vinacore-ui'
+          if (p.includes('/src/pages/')) return 'app-pages'
+        }
+      }
+    }
   },
   server: {
     proxy: { '/api': 'http://localhost:5080' }

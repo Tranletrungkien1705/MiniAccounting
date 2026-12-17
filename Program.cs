@@ -33,6 +33,8 @@ builder.Services.AddScoped<ITenantContext, TenantContext>();
 builder.Services.AddScoped<IAccountingService, AccountingService>();
 builder.Services.AddScoped<IEnterpriseModulesService, EnterpriseModulesService>();
 builder.Services.AddScoped<IExportService, ExportService>();
+builder.Services.AddSingleton(new MiniAccounting.Controllers.DunningChaseStore(DbUtil.IsPostgres(conn) ? DbUtil.ToNpgsql(conn) : conn));
+builder.Services.AddSingleton(new MiniAccounting.Controllers.Vat01CrossCheckStore(DbUtil.IsPostgres(conn) ? DbUtil.ToNpgsql(conn) : conn));
 builder.Services.AddHttpClient();
 var ssoAuthority = (Environment.GetEnvironmentVariable("SSO_AUTHORITY")
     ?? throw new InvalidOperationException("Missing required environment variable SSO_AUTHORITY (MiniSSO base URL).")).TrimEnd('/');
@@ -177,7 +179,7 @@ app.Use(async (ctx, next) =>
     {
         using var lookup = app.Services.CreateScope();
         var ldb = lookup.ServiceProvider.GetRequiredService<AppDbContext>();
-        var org = await ldb.Orgs.FirstOrDefaultAsync(o => o.ApiKey == key);
+        var org = await ldb.Orgs.AsNoTracking().FirstOrDefaultAsync(o => o.ApiKey == key);
         if (org != null)
         {
             ctx.RequestServices.GetRequiredService<ITenantContext>().OrgId = org.Id;

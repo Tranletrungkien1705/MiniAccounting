@@ -123,12 +123,27 @@ export const api = {
   invoiceTt78: (id) => req(`/ar-ap/invoices/${id}/xml-tt78`),
   pushHilo: (id, actor) => req(`/ar-ap/invoices/${id}/push-hilo`, { method: 'POST', body: { actor } }),
 
+  // Automated Multi-Stage Dunning & VietQR Overdue Chase (/api/v1/dunning-chase)
+  dunningChaseList: (p) => req(`/dunning-chase${qs(p)}`),
+  dunningChaseCreate: (b) => req('/dunning-chase', { method: 'POST', body: b }),
+  dunningChaseSendReminder: (id, b = {}) => req(`/dunning-chase/${encodeURIComponent(id)}/send-reminder`, { method: 'POST', body: b }),
+  dunningChaseBatchChase: (b = {}) => req('/dunning-chase/batch-chase', { method: 'POST', body: b }),
+
   // Monthly VAT Worksheet & Declarations
   vatWorksheet: (p) => req(`/tax/vat-worksheet${qs(p)}`),
   postVatDeduction: (b) => req('/tax/vat-deduction', { method: 'POST', body: b }),
   taxDeclarations: () => req('/tax/declarations'),
   generateTaxDecl: (b) => req('/tax/declarations/generate', { method: 'POST', body: b }),
   submitTaxDecl: (id, actor) => req(`/tax/declarations/${id}/submit`, { method: 'POST', body: { actor } }),
+
+  // Automated 01/GTGT 3-Way Cross-Check (Ledger 133/3331 <-> CQT E-Invoice <-> Tax Risk Watchlist) & HTKK XML
+  vatCrossCheckSummary: (p) => req(`/vat-crosscheck/summary${qs(p)}`),
+  vatCrossCheckItems: (p) => req(`/vat-crosscheck/items${qs(p)}`),
+  vatCrossCheckReconcile: (b = {}) => req('/vat-crosscheck/reconcile', { method: 'POST', body: b }),
+  vatCrossCheckExcludeRisk: (id, b = {}) => req(`/vat-crosscheck/items/${encodeURIComponent(id)}/exclude-risk`, { method: 'POST', body: b }),
+  vatCrossCheckBatchExclude: (b = {}) => req('/vat-crosscheck/items/batch-exclude', { method: 'POST', body: b }),
+  vatCrossCheckExportHtkkXml: (p) => downloadBlob(`/vat-crosscheck/export-htkk-xml${qs(p)}`, `ToKhai_01GTGT_HTKK_${p?.period || '2026-12'}.xml`),
+  vatCrossCheckFetchHtkkXmlBlob: (p) => fetchBlob(`/vat-crosscheck/export-htkk-xml${qs(p)}`),
   auditLogs: (take = 50) => req(`/audit-logs?take=${take}`),
 
   // Wave 2 & 3: Treasury S07/S08 & Bank Feed

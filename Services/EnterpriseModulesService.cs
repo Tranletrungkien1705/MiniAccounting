@@ -110,7 +110,7 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
 
     public async Task<PagedResult<BankAccount>> QueryBankAccountsAsync(string? kind, string? search, int page, int pageSize)
     {
-        var list = await db.BankAccounts.OrderBy(b => b.AccountKind).ThenBy(b => b.Code).ToListAsync();
+        var list = await db.BankAccounts.AsNoTracking().OrderBy(b => b.AccountKind).ThenBy(b => b.Code).ToListAsync();
         if (!string.IsNullOrWhiteSpace(kind))
             list = list.Where(b => string.Equals(b.AccountKind, kind.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
         if (!string.IsNullOrWhiteSpace(search))
@@ -170,7 +170,7 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
 
     public async Task<CashBankBookResult> GetCashBankBookAsync(int? bankAccountId, DateTime? from, DateTime? to)
     {
-        var banks = await db.BankAccounts.OrderBy(b => b.Id).ToListAsync();
+        var banks = await db.BankAccounts.AsNoTracking().OrderBy(b => b.Id).ToListAsync();
         var target = bankAccountId.HasValue
             ? banks.FirstOrDefault(b => b.Id == bankAccountId.Value)
             : banks.FirstOrDefault(b => b.AccountKind == "Bank") ?? banks.FirstOrDefault();
@@ -181,7 +181,7 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
         var end = (to ?? DateTime.Today).Date;
         var glPrefix = target.GlAccountCode.StartsWith("111") ? "111" : "112";
 
-        var glLines = (await db.JournalLines.Include(l => l.JournalEntry)
+        var glLines = (await db.JournalLines.AsNoTracking().Include(l => l.JournalEntry)
             .Where(l => l.AccountCode.StartsWith(glPrefix))
             .ToListAsync())
             .Where(l => IsEffective(l.JournalEntry))
@@ -217,7 +217,7 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
                 l.AccountCode));
         }
 
-        var feedQuery = db.BankStatementLines.AsQueryable();
+        var feedQuery = db.BankStatementLines.AsNoTracking().AsQueryable();
         if (bankAccountId.HasValue && bankAccountId.Value > 0)
             feedQuery = feedQuery.Where(f => f.BankAccountId == bankAccountId.Value);
         var feedLines = await feedQuery.OrderByDescending(f => f.TxnDate).ThenByDescending(f => f.Id).ToListAsync();
@@ -234,8 +234,8 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
 
         var existRefs = (await db.BankStatementLines.Where(x => x.BankAccountId == bankAccountId).Select(x => x.RefNo).ToListAsync())
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var openInvoices = await db.ArApInvoices.Where(i => i.Status != "Draft" && i.Status != "Cancelled").ToListAsync();
-        var entries = await db.JournalEntries.Include(e => e.Lines).Where(e => e.Status == "Posted").ToListAsync();
+        var openInvoices = await db.ArApInvoices.AsNoTracking().Where(i => i.Status != "Draft" && i.Status != "Cancelled").ToListAsync();
+        var entries = await db.JournalEntries.AsNoTracking().Include(e => e.Lines).Where(e => e.Status == "Posted").ToListAsync();
 
         int added = 0, skipped = 0, matched = 0;
         foreach (var r in rows)
@@ -335,7 +335,7 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
 
     public async Task<PagedResult<FixedAsset>> QueryFixedAssetsAsync(string? group, string? status, string? search, int page, int pageSize)
     {
-        var list = await db.FixedAssets.OrderBy(a => a.AssetCode).ToListAsync();
+        var list = await db.FixedAssets.AsNoTracking().OrderBy(a => a.AssetCode).ToListAsync();
         if (!string.IsNullOrWhiteSpace(group))
             list = list.Where(a => string.Equals(a.AssetGroup, group.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
         if (!string.IsNullOrWhiteSpace(status))
@@ -461,7 +461,7 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
     }
 
     public Task<List<DepreciationRun>> GetDepreciationRunsAsync() =>
-        db.DepreciationRuns.Include(r => r.Lines).OrderByDescending(r => r.PeriodCode).ToListAsync();
+        db.DepreciationRuns.AsNoTracking().Include(r => r.Lines).OrderByDescending(r => r.PeriodCode).ToListAsync();
 
     public async Task<DepreciationRun> ExecuteMonthlyDepreciationAsync(string periodCode, string actor)
     {
@@ -553,7 +553,7 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
 
     public async Task<PagedResult<CurrencyRate>> QueryCurrencyRatesAsync(string? search, int page, int pageSize)
     {
-        var list = await db.CurrencyRates.OrderByDescending(c => c.IsBaseCurrency).ThenBy(c => c.CurrencyCode).ToListAsync();
+        var list = await db.CurrencyRates.AsNoTracking().OrderByDescending(c => c.IsBaseCurrency).ThenBy(c => c.CurrencyCode).ToListAsync();
         if (!string.IsNullOrWhiteSpace(search))
         {
             var s = search.Trim();
@@ -603,8 +603,8 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
     public async Task<FxRevalResult> GetFxRevaluationPreviewAsync(string? periodCode)
     {
         var code = string.IsNullOrWhiteSpace(periodCode) ? DateTime.Today.ToString("yyyy-MM") : periodCode.Trim();
-        var rates = await db.CurrencyRates.ToDictionaryAsync(c => c.CurrencyCode, StringComparer.OrdinalIgnoreCase);
-        var balances = await db.FxMonetaryBalances.OrderBy(b => b.AccountCode).ThenBy(b => b.Id).ToListAsync();
+        var rates = await db.CurrencyRates.AsNoTracking().ToDictionaryAsync(c => c.CurrencyCode, StringComparer.OrdinalIgnoreCase);
+        var balances = await db.FxMonetaryBalances.AsNoTracking().OrderBy(b => b.AccountCode).ThenBy(b => b.Id).ToListAsync();
 
         var rows = new List<FxRevalPreviewRow>();
         decimal totalGain = 0m, totalLoss = 0m;
@@ -714,9 +714,9 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
     {
         var start = (from ?? DateTime.Today.AddDays(-60)).Date;
         var end = (to ?? DateTime.Today).Date;
-        var centers = await db.CostCenters.OrderBy(c => c.Code).ToListAsync();
-        var invoices = await db.ArApInvoices.Where(i => i.InvoiceDate >= start && i.InvoiceDate <= end && i.Status != "Cancelled").ToListAsync();
-        var lines = (await db.JournalLines.Include(l => l.JournalEntry)
+        var centers = await db.CostCenters.AsNoTracking().OrderBy(c => c.Code).ToListAsync();
+        var invoices = await db.ArApInvoices.AsNoTracking().Where(i => i.InvoiceDate >= start && i.InvoiceDate <= end && i.Status != "Cancelled").ToListAsync();
+        var lines = (await db.JournalLines.AsNoTracking().Include(l => l.JournalEntry)
             .Where(l => l.JournalEntry.Date >= start && l.JournalEntry.Date <= end)
             .ToListAsync()).Where(l => IsEffective(l.JournalEntry)).ToList();
 
@@ -775,7 +775,7 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
         var start = (from ?? DateTime.Today.AddDays(-60)).Date;
         var end = (to ?? DateTime.Today).Date;
 
-        var entries = (await db.JournalEntries.Include(e => e.Lines).ToListAsync())
+        var entries = (await db.JournalEntries.AsNoTracking().Include(e => e.Lines).ToListAsync())
             .Where(IsEffective)
             .OrderBy(e => e.Date).ThenBy(e => e.Id)
             .ToList();
@@ -844,7 +844,7 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
         var dpo = apAging.DaysMetric;
         var dio = inc.Cogs > 0 ? Math.Round(inv / inc.Cogs * 30m, 1) : 0m;
 
-        var openInvoices = await db.ArApInvoices.Where(i => i.Status != "Draft" && i.Status != "Cancelled").ToListAsync();
+        var openInvoices = await db.ArApInvoices.AsNoTracking().Where(i => i.Status != "Draft" && i.Status != "Cancelled").ToListAsync();
         var forecasts = new List<CashForecastWeekDto>();
         decimal runCash = closeCash;
         var w0 = DateTime.Today;
@@ -873,7 +873,7 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
 
     public async Task<PagedResult<TaxCodeConfig>> QueryTaxCodesAsync(string? search, int page, int pageSize)
     {
-        var list = await db.TaxCodeConfigs.OrderBy(t => t.TaxCode).ToListAsync();
+        var list = await db.TaxCodeConfigs.AsNoTracking().OrderBy(t => t.TaxCode).ToListAsync();
         if (!string.IsNullOrWhiteSpace(search))
         {
             var s = search.Trim();
@@ -907,7 +907,7 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
     }
 
     public Task<List<TaxDeclaration>> GetTaxDeclarationsAsync() =>
-        db.TaxDeclarations.OrderByDescending(d => d.PeriodCode).ThenByDescending(d => d.Id).ToListAsync();
+        db.TaxDeclarations.AsNoTracking().OrderByDescending(d => d.PeriodCode).ThenByDescending(d => d.Id).ToListAsync();
 
     public async Task<TaxDeclaration> GenerateTaxDeclarationAsync(string formCode, string periodCode, decimal carryPrev22, string actor)
     {
@@ -970,7 +970,7 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
 
     public async Task<PagedResult<OpeningBalance>> QueryOpeningBalancesAsync(int? year, string? search, int page, int pageSize)
     {
-        var list = await db.OpeningBalances.OrderBy(o => o.AccountCode).ToListAsync();
+        var list = await db.OpeningBalances.AsNoTracking().OrderBy(o => o.AccountCode).ToListAsync();
         if (year.HasValue) list = list.Where(o => o.FiscalYear == year.Value).ToList();
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -1002,7 +1002,7 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
 
     public async Task<PagedResult<AccountingItem>> QueryItemsAsync(string? search, int page, int pageSize)
     {
-        var list = await db.AccountingItems.OrderBy(i => i.Sku).ToListAsync();
+        var list = await db.AccountingItems.AsNoTracking().OrderBy(i => i.Sku).ToListAsync();
         if (!string.IsNullOrWhiteSpace(search))
         {
             var s = search.Trim();
@@ -1037,7 +1037,7 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
 
     public async Task<PagedResult<PostingTemplate>> QueryPostingTemplatesAsync(string? search, int page, int pageSize)
     {
-        var list = await db.PostingTemplates.OrderBy(p => p.TemplateCode).ToListAsync();
+        var list = await db.PostingTemplates.AsNoTracking().OrderBy(p => p.TemplateCode).ToListAsync();
         if (!string.IsNullOrWhiteSpace(search))
         {
             var s = search.Trim();
@@ -1082,11 +1082,11 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
         var arAging = await acc.GetAgingReportAsync("AR");
         var apAging = await acc.GetAgingReportAsync("AP");
         var bankOpen = (await db.BankAccounts.Select(b => b.OpeningBalance).ToListAsync()).Sum();
-        var invs = await db.ArApInvoices.Where(i => i.InvoiceKind == "AR" && i.HiloSyncStatus == "CQT_ACCEPTED").ToListAsync();
+        var invs = await db.ArApInvoices.AsNoTracking().Where(i => i.InvoiceKind == "AR" && i.HiloSyncStatus == "CQT_ACCEPTED").ToListAsync();
         var tt78Total = invs.Sum(i => i.TotalAmount);
         var pendingDraft = await db.JournalEntries.CountAsync(e => e.Status == "Draft" || e.Status == "PendingApproval");
         var failedInbox = await db.IntegrationInboxEvents.CountAsync(e => e.Status == "Failed");
-        var events = await db.IntegrationInboxEvents.OrderByDescending(e => e.ReceivedAt).Take(20).ToListAsync();
+        var events = await db.IntegrationInboxEvents.AsNoTracking().OrderByDescending(e => e.ReceivedAt).Take(20).ToListAsync();
 
         var checks = new List<ControlTowerCheckRow>
         {

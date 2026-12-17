@@ -261,7 +261,7 @@ public class AccountingService(AppDbContext db) : IAccountingService
     // ==================== Chart of Accounts CRUD ====================
 
     public Task<List<Account>> GetAccountsAsync() =>
-        db.Accounts.OrderBy(a => a.Code).ToListAsync();
+        db.Accounts.AsNoTracking().OrderBy(a => a.Code).ToListAsync();
 
     public Task<Account?> GetAccountAsync(string code) =>
         db.Accounts.FirstOrDefaultAsync(a => a.Code == code);
@@ -333,7 +333,7 @@ public class AccountingService(AppDbContext db) : IAccountingService
 
     public async Task<List<JournalEntry>> GetEntriesAsync(DateTime? from = null, DateTime? to = null)
     {
-        var q = db.JournalEntries.Include(e => e.Lines).AsQueryable();
+        var q = db.JournalEntries.AsNoTracking().Include(e => e.Lines).AsQueryable();
         if (from.HasValue) q = q.Where(e => e.Date >= from.Value);
         if (to.HasValue) q = q.Where(e => e.Date <= to.Value);
         var list = await q.ToListAsync();
@@ -361,30 +361,30 @@ public class AccountingService(AppDbContext db) : IAccountingService
 
     public async Task<JournalEntryDetailResult?> GetEntryDetailAsync(int id)
     {
-        var entry = await db.JournalEntries.Include(e => e.Lines).FirstOrDefaultAsync(e => e.Id == id);
+        var entry = await db.JournalEntries.AsNoTracking().Include(e => e.Lines).FirstOrDefaultAsync(e => e.Id == id);
         if (entry == null) return null;
 
         FiscalPeriod? period = entry.FiscalPeriodId.HasValue
-            ? await db.FiscalPeriods.FirstOrDefaultAsync(p => p.Id == entry.FiscalPeriodId.Value)
-            : await db.FiscalPeriods.FirstOrDefaultAsync(p => p.StartDate <= entry.Date.Date && p.EndDate >= entry.Date.Date);
+            ? await db.FiscalPeriods.AsNoTracking().FirstOrDefaultAsync(p => p.Id == entry.FiscalPeriodId.Value)
+            : await db.FiscalPeriods.AsNoTracking().FirstOrDefaultAsync(p => p.StartDate <= entry.Date.Date && p.EndDate >= entry.Date.Date);
 
-        var linkedInvoices = await db.ArApInvoices
+        var linkedInvoices = await db.ArApInvoices.AsNoTracking()
             .Where(i => i.JournalEntryId == entry.Id || (!string.IsNullOrEmpty(entry.RefNo) && i.InvoiceNo == entry.RefNo))
             .OrderByDescending(i => i.InvoiceDate)
             .ToListAsync();
 
-        var linkedAllocations = await db.PaymentAllocations
+        var linkedAllocations = await db.PaymentAllocations.AsNoTracking()
             .Where(a => a.JournalEntryId == entry.Id)
             .OrderByDescending(a => a.PaymentDate)
             .ToListAsync();
 
-        var linkedBankLines = await db.BankStatementLines
+        var linkedBankLines = await db.BankStatementLines.AsNoTracking()
             .Where(b => b.MatchedEntryId == entry.Id)
             .OrderByDescending(b => b.TxnDate)
             .ToListAsync();
 
         var idStr = entry.Id.ToString();
-        var audits = await db.AuditLogs
+        var audits = await db.AuditLogs.AsNoTracking()
             .Where(a => a.EntityId == entry.EntryNo || a.EntityId == idStr || a.Details.Contains(entry.EntryNo))
             .OrderByDescending(a => a.CreatedAt)
             .Take(50)
@@ -403,7 +403,7 @@ public class AccountingService(AppDbContext db) : IAccountingService
         if (entry.TotalDebit <= 0)
             throw new InvalidOperationException("Tổng phát sinh phải lớn hơn 0.");
 
-        var accounts = await db.Accounts.ToListAsync();
+        var accounts = await db.Accounts.AsNoTracking().ToListAsync();
         var accMap = accounts.ToDictionary(a => a.Code, StringComparer.OrdinalIgnoreCase);
         foreach (var l in entry.Lines)
         {
@@ -590,9 +590,9 @@ public class AccountingService(AppDbContext db) : IAccountingService
 
     public async Task<List<TrialRow>> TrialBalanceAsync(DateTime? from = null, DateTime? to = null)
     {
-        var allLines = await db.JournalLines.Include(l => l.JournalEntry).ToListAsync();
+        var allLines = await db.JournalLines.AsNoTracking().Include(l => l.JournalEntry).ToListAsync();
         var effectiveLines = allLines.Where(l => IsEffectiveInGl(l.JournalEntry)).ToList();
-        var accounts = await db.Accounts.ToListAsync();
+        var accounts = await db.Accounts.AsNoTracking().ToListAsync();
 
         var rows = new List<TrialRow>();
         foreach (var a in accounts.OrderBy(a => a.Code))
@@ -642,7 +642,7 @@ public class AccountingService(AppDbContext db) : IAccountingService
         DateTime? effTo = to;
         if (fiscalPeriodId is > 0)
         {
-            var fp = await db.FiscalPeriods.FirstOrDefaultAsync(p => p.Id == fiscalPeriodId.Value);
+            var fp = await db.FiscalPeriods.AsNoTracking().FirstOrDefaultAsync(p => p.Id == fiscalPeriodId.Value);
             if (fp != null)
             {
                 effFrom ??= fp.StartDate;
@@ -650,7 +650,7 @@ public class AccountingService(AppDbContext db) : IAccountingService
             }
         }
 
-        var lines = await db.JournalLines.Include(l => l.JournalEntry)
+        var lines = await db.JournalLines.AsNoTracking().Include(l => l.JournalEntry)
             .Where(l => l.AccountCode == code).ToListAsync();
         var filtered = lines.Where(l => IsEffectiveInGl(l.JournalEntry));
         if (partnerId is > 0) filtered = filtered.Where(l => l.PartnerId == partnerId.Value);
@@ -693,7 +693,7 @@ public class AccountingService(AppDbContext db) : IAccountingService
 
     public async Task<(decimal revenue, decimal expense, decimal cash, decimal receivable, int entries)> DashboardAsync()
     {
-        var allLines = await db.JournalLines.Include(l => l.JournalEntry).ToListAsync();
+        var allLines = await db.JournalLines.AsNoTracking().Include(l => l.JournalEntry).ToListAsync();
         var lines = allLines.Where(l => IsEffectiveInGl(l.JournalEntry)).ToList();
         decimal Sum(Func<JournalLine, bool> pick, bool debit) => lines.Where(pick).Sum(l => debit ? l.Debit : l.Credit);
         var revenue = Sum(l => l.AccountCode.StartsWith("511") || l.AccountCode.StartsWith("515") || l.AccountCode.StartsWith("711"), false)
@@ -734,7 +734,7 @@ public class AccountingService(AppDbContext db) : IAccountingService
 
     private async Task<Dictionary<string, (decimal d, decimal c)>> BalancesAsync(DateTime? asOf = null, DateTime? from = null)
     {
-        var q = db.JournalLines.Include(l => l.JournalEntry).AsQueryable();
+        var q = db.JournalLines.AsNoTracking().Include(l => l.JournalEntry).AsQueryable();
         if (from.HasValue) q = q.Where(l => l.JournalEntry.Date >= from.Value);
         if (asOf.HasValue) q = q.Where(l => l.JournalEntry.Date <= asOf.Value);
         var lines = (await q.ToListAsync()).Where(l => IsEffectiveInGl(l.JournalEntry)).ToList();
@@ -744,7 +744,7 @@ public class AccountingService(AppDbContext db) : IAccountingService
 
     public async Task<IncomeStatement> IncomeStatementAsync(DateTime? from = null, DateTime? to = null)
     {
-        var q = db.JournalLines.Include(l => l.JournalEntry).AsQueryable();
+        var q = db.JournalLines.AsNoTracking().Include(l => l.JournalEntry).AsQueryable();
         if (from.HasValue) q = q.Where(l => l.JournalEntry.Date >= from.Value);
         if (to.HasValue) q = q.Where(l => l.JournalEntry.Date <= to.Value);
         var lines = (await q.ToListAsync()).Where(l => IsEffectiveInGl(l.JournalEntry)).ToList();
@@ -775,7 +775,7 @@ public class AccountingService(AppDbContext db) : IAccountingService
     public async Task<BalanceSheet> BalanceSheetAsync(DateTime? asOf = null)
     {
         var bal = await BalancesAsync(asOf);
-        var accounts = await db.Accounts.ToListAsync();
+        var accounts = await db.Accounts.AsNoTracking().ToListAsync();
 
         var assets = new List<BsRow>();
         var liab = new List<BsRow>();
@@ -820,7 +820,7 @@ public class AccountingService(AppDbContext db) : IAccountingService
         }
 
         var bal = await BalancesAsync(to, from);
-        var accounts = await db.Accounts.ToListAsync();
+        var accounts = await db.Accounts.AsNoTracking().ToListAsync();
 
         var revClosing = new List<(string Code, decimal NetCredit)>();
         var expClosing = new List<(string Code, decimal NetDebit)>();
@@ -908,7 +908,7 @@ public class AccountingService(AppDbContext db) : IAccountingService
 
     public async Task<PagedResult<Partner>> QueryPartnersAsync(string? group, string? search, int page, int pageSize)
     {
-        var list = await db.Partners.OrderBy(p => p.PartnerCode).ToListAsync();
+        var list = await db.Partners.AsNoTracking().OrderBy(p => p.PartnerCode).ToListAsync();
         if (!string.IsNullOrWhiteSpace(group))
             list = list.Where(p => string.Equals(p.PartnerGroup, group.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
         if (!string.IsNullOrWhiteSpace(search))
@@ -972,7 +972,7 @@ public class AccountingService(AppDbContext db) : IAccountingService
 
     public async Task<PagedResult<CostCenter>> QueryCostCentersAsync(string? search, int page, int pageSize)
     {
-        var list = await db.CostCenters.OrderBy(c => c.Code).ToListAsync();
+        var list = await db.CostCenters.AsNoTracking().OrderBy(c => c.Code).ToListAsync();
         if (!string.IsNullOrWhiteSpace(search))
         {
             var s = search.Trim();
@@ -1022,7 +1022,7 @@ public class AccountingService(AppDbContext db) : IAccountingService
 
     public async Task<PagedResult<FiscalPeriod>> QueryFiscalPeriodsAsync(int? year, string? search, int page, int pageSize)
     {
-        var list = await db.FiscalPeriods.OrderByDescending(p => p.StartDate).ToListAsync();
+        var list = await db.FiscalPeriods.AsNoTracking().OrderByDescending(p => p.StartDate).ToListAsync();
         if (year.HasValue) list = list.Where(p => p.FiscalYear == year.Value).ToList();
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -1079,9 +1079,9 @@ public class AccountingService(AppDbContext db) : IAccountingService
 
     public async Task<PeriodChecklistResult> GetPeriodChecklistAsync(int periodId)
     {
-        var p = await db.FiscalPeriods.FirstOrDefaultAsync(x => x.Id == periodId)
+        var p = await db.FiscalPeriods.AsNoTracking().FirstOrDefaultAsync(x => x.Id == periodId)
             ?? throw new InvalidOperationException("Không tìm thấy kỳ kế toán.");
-        var entriesInPeriod = await db.JournalEntries
+        var entriesInPeriod = await db.JournalEntries.AsNoTracking()
             .Where(e => e.Date >= p.StartDate && e.Date <= p.EndDate)
             .ToListAsync();
         var pendingCount = entriesInPeriod.Count(e => e.Status is "Draft" or "PendingApproval");
@@ -1164,7 +1164,7 @@ public class AccountingService(AppDbContext db) : IAccountingService
 
     public async Task<PagedResult<ArApInvoice>> QueryInvoicesAsync(string? kind, string? status, int? partnerId, string? search, int page, int pageSize)
     {
-        var list = await db.ArApInvoices.OrderByDescending(i => i.InvoiceDate).ThenByDescending(i => i.Id).ToListAsync();
+        var list = await db.ArApInvoices.AsNoTracking().OrderByDescending(i => i.InvoiceDate).ThenByDescending(i => i.Id).ToListAsync();
         if (!string.IsNullOrWhiteSpace(kind))
             list = list.Where(i => string.Equals(i.InvoiceKind, kind.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
         if (!string.IsNullOrWhiteSpace(status))
@@ -1187,11 +1187,11 @@ public class AccountingService(AppDbContext db) : IAccountingService
 
     public async Task<ArApInvoiceDetailResult?> GetInvoiceDetailAsync(int id)
     {
-        var inv = await db.ArApInvoices.FirstOrDefaultAsync(i => i.Id == id);
+        var inv = await db.ArApInvoices.AsNoTracking().FirstOrDefaultAsync(i => i.Id == id);
         if (inv == null) return null;
 
-        var partner = await db.Partners.FirstOrDefaultAsync(p => p.Id == inv.PartnerId);
-        var allocations = await db.PaymentAllocations
+        var partner = await db.Partners.AsNoTracking().FirstOrDefaultAsync(p => p.Id == inv.PartnerId);
+        var allocations = await db.PaymentAllocations.AsNoTracking()
             .Where(a => a.InvoiceId == inv.Id)
             .OrderByDescending(a => a.PaymentDate)
             .ThenByDescending(a => a.Id)
@@ -1205,7 +1205,7 @@ public class AccountingService(AppDbContext db) : IAccountingService
         }
 
         var linkedEntries = jeIds.Count > 0
-            ? await db.JournalEntries.Include(e => e.Lines)
+            ? await db.JournalEntries.AsNoTracking().Include(e => e.Lines)
                 .Where(e => jeIds.Contains(e.Id))
                 .OrderByDescending(e => e.Date).ThenByDescending(e => e.Id)
                 .ToListAsync()
@@ -1391,7 +1391,7 @@ public class AccountingService(AppDbContext db) : IAccountingService
         var k = string.Equals(kind, "AP", StringComparison.OrdinalIgnoreCase) ? "AP" : "AR";
         var refDate = (asOf ?? DateTime.Today).Date;
 
-        var invoices = await db.ArApInvoices
+        var invoices = await db.ArApInvoices.AsNoTracking()
             .Where(i => i.InvoiceKind == k && i.Status != "Draft" && i.Status != "Cancelled")
             .ToListAsync();
 
@@ -1438,9 +1438,9 @@ public class AccountingService(AppDbContext db) : IAccountingService
 
     public async Task<Tt78ValidationResult> ValidateInvoiceTt78Async(int invoiceId)
     {
-        var inv = await db.ArApInvoices.FirstOrDefaultAsync(i => i.Id == invoiceId)
+        var inv = await db.ArApInvoices.AsNoTracking().FirstOrDefaultAsync(i => i.Id == invoiceId)
             ?? throw new InvalidOperationException("Không tìm thấy hóa đơn.");
-        var org = await db.Orgs.FirstOrDefaultAsync() ?? new Org { Name = "VinaCore Enterprise", TaxCode = "0101234567" };
+        var org = await db.Orgs.AsNoTracking().FirstOrDefaultAsync() ?? new Org { Name = "VinaCore Enterprise", TaxCode = "0101234567" };
         return Tt78XmlService.ValidateTt78(org, inv);
     }
 
@@ -1471,7 +1471,7 @@ public class AccountingService(AppDbContext db) : IAccountingService
         var start = (from ?? DateTime.Today.AddDays(-60)).Date;
         var end = (to ?? DateTime.Today).Date;
 
-        var periodEntries = (await db.JournalEntries.Include(e => e.Lines)
+        var periodEntries = (await db.JournalEntries.AsNoTracking().Include(e => e.Lines)
             .Where(e => e.Date >= start && e.Date <= end)
             .ToListAsync()).Where(IsEffectiveInGl).ToList();
         var lines = periodEntries.SelectMany(e => e.Lines).ToList();
@@ -1487,7 +1487,7 @@ public class AccountingService(AppDbContext db) : IAccountingService
         });
         var inputVatGl = lines.Where(l => l.AccountCode.StartsWith("133")).Sum(l => l.Debit - l.Credit);
 
-        var invoices = await db.ArApInvoices
+        var invoices = await db.ArApInvoices.AsNoTracking()
             .Where(i => i.InvoiceDate >= start && i.InvoiceDate <= end && i.Status != "Cancelled")
             .OrderByDescending(i => i.InvoiceDate)
             .ToListAsync();
@@ -1558,12 +1558,12 @@ public class AccountingService(AppDbContext db) : IAccountingService
     {
         var accountsCount = await db.Accounts.CountAsync(a => a.IsActive);
         var partnersCount = await db.Partners.CountAsync();
-        var periods = await db.FiscalPeriods.ToListAsync();
+        var periods = await db.FiscalPeriods.AsNoTracking().ToListAsync();
         var openPeriods = periods.Count(p => string.Equals(p.Status, "Open", StringComparison.OrdinalIgnoreCase));
         var softLocked = periods.Count(p => string.Equals(p.Status, "SoftLocked", StringComparison.OrdinalIgnoreCase));
         var hardLocked = periods.Count(p => string.Equals(p.Status, "HardLocked", StringComparison.OrdinalIgnoreCase));
 
-        var entries = await db.JournalEntries.ToListAsync();
+        var entries = await db.JournalEntries.AsNoTracking().ToListAsync();
         var postedCount = entries.Count(e => string.IsNullOrEmpty(e.Status) || e.Status == "Posted");
         var draftCount = entries.Count(e => e.Status == "Draft");
         var pendingApprovalCount = entries.Count(e => e.Status == "PendingApproval");
@@ -1572,7 +1572,7 @@ public class AccountingService(AppDbContext db) : IAccountingService
         var activeAssets = await db.FixedAssets.CountAsync(a => a.Status == "InUse");
         var depRuns = await db.DepreciationRuns.CountAsync();
 
-        var arInvoices = await db.ArApInvoices.Where(i => i.InvoiceKind == "AR").ToListAsync();
+        var arInvoices = await db.ArApInvoices.AsNoTracking().Where(i => i.InvoiceKind == "AR").ToListAsync();
         var issuedArCount = arInvoices.Count(i => i.Status != "Draft" && i.Status != "Cancelled");
         var pendingHiloCount = arInvoices.Count(i => i.HiloSyncStatus != "CQT_ACCEPTED" && i.Status != "Cancelled");
         var taxDeclCount = await db.TaxDeclarations.CountAsync();
@@ -1588,7 +1588,7 @@ public class AccountingService(AppDbContext db) : IAccountingService
     }
 
     public Task<List<AuditLog>> GetAuditLogsAsync(int take = 50) =>
-        db.AuditLogs.OrderByDescending(a => a.CreatedAt).Take(Math.Clamp(take, 1, 200)).ToListAsync();
+        db.AuditLogs.AsNoTracking().OrderByDescending(a => a.CreatedAt).Take(Math.Clamp(take, 1, 200)).ToListAsync();
 
     // ==================== Private Helpers ====================
 
