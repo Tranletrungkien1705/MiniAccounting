@@ -179,6 +179,7 @@ export function AccountLedgerPage() {
               onChange={e => nav(`/ledger/${encodeURIComponent(e.target.value)}`)}
               style={{ width: 'auto', minWidth: 210 }}
             >
+              {accounts.length === 0 && <option value={code}>TK {code}</option>}
               {accounts.map(a => (
                 <option key={a.code} value={a.code}>{a.code} — {a.name}</option>
               ))}

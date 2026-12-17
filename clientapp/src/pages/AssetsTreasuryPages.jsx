@@ -446,6 +446,7 @@ export function TreasuryBankPage({ onDownload }) {
           <div className="f-item" style={{ maxWidth: 360 }}>
             <label>Chọn Quỹ Tiền mặt / Tài khoản Ngân hàng</label>
             <select value={selectedBankId} onChange={e => { setSelectedBankId(e.target.value); setPage(1); setFeedPage(1) }}>
+              {(banks.items || []).length === 0 && <option value="">-- Đang tải Quỹ / NH --</option>}
               {(banks.items || []).map(b => (
                 <option key={b.id} value={b.id}>{b.code} — {b.bankName} (TK {b.glAccountCode} · {b.accountNumber})</option>
               ))}

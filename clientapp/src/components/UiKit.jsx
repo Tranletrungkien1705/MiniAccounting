@@ -203,6 +203,7 @@ export function XmlTt78Modal({ invoiceId, onClose, onPushed }) {
         <div style={{ flex: 1 }}>
           <label>Chọn Hóa đơn bán ra (AR)</label>
           <select value={selectedId} onChange={e => setSelectedId(Number(e.target.value))}>
+            {invoices.length === 0 && <option value={0}>-- Chưa có hóa đơn bán ra (AR) --</option>}
             {invoices.map(i => (
               <option key={i.id} value={i.id}>{i.invoiceNo} — {i.partnerName} ({Number(i.totalAmount).toLocaleString('vi-VN')}đ)</option>
             ))}

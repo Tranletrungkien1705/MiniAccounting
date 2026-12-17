@@ -82,8 +82,17 @@ function isSubLinkActive(to, loc) {
 function CommandPalette({ open, onClose, onPickAccount, onNav, onAction }) {
   const [q, setQ] = useState('')
   const [accs, setAccs] = useState([])
+  const [accsErr, setAccsErr] = useState('')
   useEffect(() => {
-    if (open && accs.length === 0) api.accounts().then(r => setAccs(r.data || [])).catch(() => {})
+    if (open && accs.length === 0) {
+      setAccsErr('')
+      api.accounts()
+        .then(r => setAccs(r.data || []))
+        .catch(err => {
+          console.warn('[MiniAccounting] CommandPalette accounts load failed:', err?.message || err)
+          setAccsErr(err?.message || 'Không tải được danh mục tài khoản.')
+        })
+    }
   }, [open])
   if (!open) return null
   const ql = q.trim().toLowerCase()
@@ -123,6 +132,7 @@ function CommandPalette({ open, onClose, onPickAccount, onNav, onAction }) {
           <button type="button" className="btn ghost sm" onClick={() => { onAction('openXml'); onClose() }}>XML TT78 / Hilo</button>
         </div>
         <div className="section-h"><span>Tài khoản kế toán ({matchedAcc.length})</span></div>
+        {accsErr && <div className="muted" style={{ color: 'var(--err)', marginBottom: 8 }}>{accsErr}</div>}
         {matchedAcc.map(a => (
           <button type="button" key={a.code} className="cmd-item" onClick={() => { onPickAccount(a.code); onClose() }}>
             <span><b className="mono" style={{ color: 'var(--brand)', marginRight: 8 }}>{a.code}</b>{a.name}</span>
@@ -437,7 +447,8 @@ function AppInner() {
       (() => {
         try {
           return sessionStorage.getItem('vc_sso_retried') !== '1'
-        } catch {
+        } catch (err) {
+          console.warn('[MiniAccounting] sessionStorage read failed:', err?.message || err)
           return false
         }
       })()
