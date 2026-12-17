@@ -469,7 +469,7 @@ export function FiscalPeriodsPage({ onDownload }) {
     if (tab === 'audit') {
       return api.exportCurrentTable(
         kind,
-        'Nhật ký Kiểm toán Kế toán (Audit Trail)',
+        'Nhật ký theo dõi thay đổi kế toán',
         ['Thời gian', 'Hành động', 'Đối tượng', 'Người thực hiện', 'Chi tiết'],
         audits.map(a => [
           new Date(a.createdAt).toLocaleString('vi-VN'),
@@ -493,7 +493,7 @@ export function FiscalPeriodsPage({ onDownload }) {
   }
 
   useVinaPageExport({
-    title: tab === 'audit' ? 'Nhật ký Kiểm toán (Audit Trail)' : 'Kỳ Kế toán & Trạng thái Khóa sổ',
+    title: tab === 'audit' ? 'Nhật ký theo dõi thay đổi' : 'Kỳ Kế toán & Trạng thái Khóa sổ',
     onExportExcel: () => exportPeriodsOrAudit('xlsx'),
     onExportPdf: () => exportPeriodsOrAudit('pdf')
   }, [tab, paged.items, audits])
@@ -519,7 +519,7 @@ export function FiscalPeriodsPage({ onDownload }) {
     try {
       await api.unlockPeriod(unlockModal.id, 'director', unlockReason)
       setUnlockModal(null); setUnlockReason('')
-      setMsg({ ok: true, text: 'Đã mở khóa kỳ kế toán và ghi nhận Audit Trail.' })
+      setMsg({ ok: true, text: 'Đã mở khóa kỳ kế toán và ghi nhận nhật ký xử lý.' })
       load()
     } catch (e) { setMsg({ ok: false, text: e.message }) }
   }
@@ -536,7 +536,7 @@ export function FiscalPeriodsPage({ onDownload }) {
     <div className="card">
       <div className="card-header">
         <div>
-          <h2 className="card-title">Kỳ Kế toán, Checklist Khóa sổ &amp; Nhật ký Kiểm toán (Audit Trail)</h2>
+          <h2 className="card-title">Kỳ Kế toán, Checklist Khóa sổ &amp; Nhật ký theo dõi thay đổi</h2>
           <div className="muted">Kiểm soát 5 điều kiện trước khi Khóa cứng (HardLocked) chống sửa đổi số liệu quá khứ</div>
         </div>
         <div className="row">

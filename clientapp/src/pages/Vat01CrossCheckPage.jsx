@@ -975,7 +975,7 @@ export function Vat01CrossCheckPage() {
             <div className="dl-item"><span className="k">Thuế GTGT sẽ loại</span><span className="v tnum" style={{ color: 'var(--err)', fontWeight: 800 }}>{fmtMoney(excludeModal.ledgerVatAmount)}</span></div>
           </div>
           <div>
-            <label htmlFor="vat-exclude-reason">Lý do loại khấu trừ (lưu Audit Trail)</label>
+            <label htmlFor="vat-exclude-reason">Lý do loại khấu trừ (lưu nhật ký xử lý)</label>
             <textarea
               id="vat-exclude-reason"
               rows={3}

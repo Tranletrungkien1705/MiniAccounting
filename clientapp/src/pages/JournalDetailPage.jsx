@@ -953,7 +953,7 @@ export function JournalDetailPage({ onChanged }) {
         {tab === 'audit' && (
           <div>
             <div className="section-h" style={{ marginTop: 0 }}>
-              <span>Nhật ký Kiểm toán Chứng từ (Audit Trail)</span>
+              <span>Nhật ký theo dõi thay đổi chứng từ</span>
               <span className="muted">{auditRows.length} bản ghi lịch sử</span>
             </div>
             <div className="table-wrap" data-no-row-detail="true">

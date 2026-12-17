@@ -175,7 +175,7 @@ function ShellLayout({
     if (p.startsWith('/reports')) return { title: 'Báo cáo Tài chính B02-DN & B01-DN', crumbs: ['Báo cáo & Phân tích', 'BCTC B02/B01'] }
     if (p.startsWith('/masters/partners')) return { title: 'Danh mục Đối tác Công nợ (131 / 331)', crumbs: ['Thiết lập & Danh mục', 'Đối tác'] }
     if (p.startsWith('/masters/cost-centers')) return { title: 'Danh mục Trung tâm Chi phí & Kênh', crumbs: ['Thiết lập & Danh mục', 'Trung tâm Chi phí'] }
-    if (p.startsWith('/masters/periods')) return { title: 'Kỳ Kế toán, Checklist 9 Bước & Audit Trail', crumbs: ['Duyệt, Thuế & Khóa sổ', 'Kỳ kế toán'] }
+    if (p.startsWith('/masters/periods')) return { title: 'Kỳ Kế toán, Checklist 9 Bước & Nhật ký xử lý', crumbs: ['Duyệt, Thuế & Khóa sổ', 'Kỳ kế toán'] }
     if (p.startsWith('/masters/accounts') || p.startsWith('/accounts')) return { title: `Hệ thống Tài khoản ${org?.accountingRegime || 'TT133'}`, crumbs: ['Thiết lập & Danh mục', 'Hệ thống TK'] }
     return { title: 'Tổng quan Tài chính Doanh nghiệp', crumbs: ['Tổng quan', 'Bảng điều khiển'] }
   }, [loc.pathname, org])
