@@ -73,7 +73,11 @@ export function DashboardPage({ onOpenEntry, onOpenSale, onOpenNewEntry, onDownl
         countLabel: pendingApprove > 0 ? 'chờ duyệt' : 'đã duyệt',
         pendingCount: pendingApprove,
         status: pendingApprove > 0 ? 'warn' : 'ok',
-        to: '/journal?status=PendingApproval'
+        to: '/journal?status=PendingApproval',
+        passLabel: 'Ghi Sổ cái & Khai VAT',
+        passRoute: '/vat?tab=decl',
+        failLabel: 'Trả về chứng từ Nháp',
+        failRoute: '/journal?status=Draft'
       },
       {
         id: 'b5', stepNo: 5, phase: 'finance',
@@ -84,7 +88,11 @@ export function DashboardPage({ onOpenEntry, onOpenSale, onOpenNewEntry, onDownl
         countLabel: pendingHilo > 0 ? `(${pendingHilo} chờ CQT)` : 'HĐ CQT',
         pendingCount: pendingHilo,
         status: pendingHilo > 0 ? 'warn' : 'ok',
-        to: '/vat?tab=decl'
+        to: '/vat?tab=decl',
+        passLabel: 'Đủ điều kiện Khóa sổ',
+        passRoute: '/masters/periods?tab=periods',
+        failLabel: 'Đối soát MST Rủi ro',
+        failRoute: '/vat-crosscheck'
       },
       {
         id: 'b6', stepNo: 6, phase: 'approve',
@@ -95,7 +103,11 @@ export function DashboardPage({ onOpenEntry, onOpenSale, onOpenNewEntry, onDownl
         countLabel: 'kỳ mở',
         pendingCount: wf?.openPeriodsCount > 0 ? wf.openPeriodsCount : undefined,
         status: wf?.openPeriodsCount > 0 ? 'warn' : 'ok',
-        to: '/masters/periods?tab=periods'
+        to: '/masters/periods?tab=periods',
+        passLabel: 'Xuất BCTC B01/B02-DN',
+        passRoute: '/reports',
+        failLabel: 'Kiểm tra Cân đối PS',
+        failRoute: '/trial'
       },
       {
         id: 'b7', stepNo: 7, phase: 'done',
@@ -105,7 +117,11 @@ export function DashboardPage({ onOpenEntry, onOpenSale, onOpenNewEntry, onDownl
         count: wf?.isTrialBalanced === false ? 'Lệch' : '100%',
         countLabel: wf?.isTrialBalanced === false ? 'kiểm tra' : 'cân đối',
         status: wf?.isTrialBalanced === false ? 'danger' : 'ok',
-        to: '/reports'
+        to: '/reports',
+        passLabel: 'Lưu chuyển Tiền tệ B03',
+        passRoute: '/reports/cash-flow',
+        failLabel: 'Rà soát Chứng từ Chờ duyệt',
+        failRoute: '/journal?status=PendingApproval'
       }
     ]
   }, [wf, org, d])
@@ -129,7 +145,10 @@ export function DashboardPage({ onOpenEntry, onOpenSale, onOpenNewEntry, onDownl
         subtitle="Theo dõi tiến độ từ Thiết lập Hệ thống TK → Hạch toán → Khấu hao TT45 → Duyệt chứng từ 2 người → Thuế TT78 → Khóa kỳ → BCTC CFO."
         steps={workflowSteps}
         activeStepId={wf?.pendingApprovalCount > 0 ? 'b4' : 'b7'}
-        onSelectStep={(step) => step?.to && nav(step.to)}
+        onSelectStep={(step) => {
+          const target = step?.route || step?.to
+          if (target) nav(target)
+        }}
       />
 
       <div className="kpi-grid">
