@@ -491,7 +491,8 @@ export function DunningChasePage() {
                     <th className="right">Số dư quá hạn</th>
                     <th>Nhóm tuổi nợ</th>
                     <th>Cấp độ leo thang</th>
-                    <th>Kênh &amp; Lần gửi</th>
+                    <th>Ngân hàng &amp; VietQR</th>
+                    <th>Kênh &amp; Trạng thái</th>
                     <th className="right">Thao tác</th>
                   </tr>
                 </thead>
@@ -545,9 +546,26 @@ export function DunningChasePage() {
                           </div>
                         </td>
                         <td>
+                          <div className="mono" style={{ fontSize: 11.5 }}>BIN {it.bankBin} · {it.bankAccountNo}</div>
+                          {it.vietQrUrl ? (
+                            <button
+                              type="button"
+                              className="btn ghost xs"
+                              style={{ marginTop: 3 }}
+                              onClick={() => openQr(it)}
+                              title={it.vietQrUrl}
+                            >
+                              Liên kết VietQR
+                            </button>
+                          ) : '—'}
+                        </td>
+                        <td>
                           <div style={{ fontSize: 12, fontWeight: 600 }}>{it.channel}</div>
-                          <div className="muted" style={{ fontSize: 11.5 }}>
-                            Đã nhắc <b>{it.reminderCount}</b> lần
+                          <div className="row" style={{ gap: 6, marginTop: 3 }}>
+                            <span className={`badge ${it.status === 'Paid' ? 'success' : it.status === 'Escalated' ? 'danger' : it.status === 'Reminded' ? 'primary' : 'secondary'}`}>
+                              {it.status === 'Paid' ? 'Đã tất toán' : it.status === 'Escalated' ? 'Thu hồi' : it.status === 'Reminded' ? 'Đã nhắc' : 'Đang mở'}
+                            </span>
+                            <span className="muted" style={{ fontSize: 11.5 }}>({it.reminderCount} lần)</span>
                           </div>
                         </td>
                         <td className="right">

@@ -14,7 +14,7 @@ const INV_STATUS_VI = {
 
 export function ArApAgingPage({ onOpenXml, onDownload }) {
   const nav = useNavigate()
-  const [tab, setTab] = useState('invoices') // invoices | aging
+  const [tab, setTab] = useState('invoices') // invoices | aging | dunning
   const [kind, setKind] = useState('')
   const [agingKind, setAgingKind] = useState('AR')
   const [status, setStatus] = useState('')
@@ -25,6 +25,12 @@ export function ArApAgingPage({ onOpenXml, onDownload }) {
   const [aging, setAging] = useState(null)
   const [agingPage, setAgingPage] = useState(1)
   const [agingPageSize, setAgingPageSize] = useState(15)
+  const [dunning, setDunning] = useState(null)
+  const [dunningBucket, setDunningBucket] = useState('all')
+  const [selectedScheduleIds, setSelectedScheduleIds] = useState([])
+  const [dunningChannel, setDunningChannel] = useState('Email Brevo + Zalo ZNS')
+  const [dunningBusy, setDunningBusy] = useState(false)
+  const [qrPreview, setQrPreview] = useState(null)
 
   const [partners, setPartners] = useState([])
   const [costCenters, setCostCenters] = useState([])
@@ -52,13 +58,21 @@ export function ArApAgingPage({ onOpenXml, onDownload }) {
       .catch(e => setMsg({ ok: false, text: e.message }))
   }
 
+  const loadDunning = () => {
+    api.arDunningSchedules({ bucket: dunningBucket === 'all' ? '' : dunningBucket, search: q })
+      .then(r => setDunning(r.data))
+      .catch(e => setMsg({ ok: false, text: e.message }))
+  }
+
   useEffect(() => {
     api.partners({ page: 1, pageSize: 50 }).then(r => setPartners(r.data?.items || []))
     api.costCenters({ page: 1, pageSize: 50 }).then(r => setCostCenters(r.data?.items || []))
+    loadDunning()
   }, [])
 
   useEffect(() => { loadInvoices() }, [kind, status, page, pageSize])
   useEffect(() => { if (tab === 'aging') loadAging() }, [tab, agingKind])
+  useEffect(() => { if (tab === 'dunning') loadDunning() }, [tab, dunningBucket])
 
   const createInvoice = async () => {
     try {
@@ -119,6 +133,26 @@ export function ArApAgingPage({ onOpenXml, onDownload }) {
     })
   }
 
+  const sendDunningBatch = async (overrideIds = null) => {
+    setDunningBusy(true)
+    try {
+      const ids = Array.isArray(overrideIds) ? overrideIds : selectedScheduleIds
+      const res = await api.sendArDunningBatch({
+        scheduleIds: ids.length > 0 ? ids : undefined,
+        agingBucket: ids.length === 0 && dunningBucket !== 'all' ? dunningBucket : undefined,
+        channel: dunningChannel,
+        actor: 'arap_acc'
+      })
+      setSelectedScheduleIds([])
+      setMsg({ ok: true, text: res.data?.message || `Đã gửi lô nhắc nợ AR (${res.data?.sentCount || 0} hóa đơn) kèm mã VietQR.` })
+      loadDunning()
+    } catch (e) {
+      setMsg({ ok: false, text: e.message })
+    } finally {
+      setDunningBusy(false)
+    }
+  }
+
   const totalPreview = Math.round((Number(form.subtotal) || 0) * (1 + (Number(form.vatRate) || 0) / 100))
   const cashVatWarning = form.invoiceKind === 'AP' && form.paymentMethod === 'Cash' && totalPreview >= 5000000
 
@@ -150,11 +184,22 @@ export function ArApAgingPage({ onOpenXml, onDownload }) {
     )
   }
 
+  const exportDunning = (exportFmt) => api.exportCurrentTable(
+    exportFmt,
+    'Lịch Nhắc nợ Tự động Công nợ Phải thu AR 131 & VietQR',
+    ['Mã lịch', 'Số HĐ', 'Đối tác', 'Ngân hàng nhận', 'Nhóm tuổi nợ', 'Quá hạn (ngày)', 'Còn phải thu', 'Cấp nhắc', 'Liên kết VietQR', 'Trạng thái'],
+    (dunning?.items || []).map(s => [
+      s.scheduleCode, s.invoiceNo, s.partnerName, `${s.bankBin} · ${s.bankAccountNo}`, s.agingBucket, s.daysOverdue,
+      Number(s.remainingAmount || 0), `Bậc ${s.stageLevel}: ${s.escalationStage}`, s.vietQrUrl || '—', s.status
+    ]),
+    'lich-nhac-no-ar-131-vietqr'
+  )
+
   useVinaPageExport({
-    title: tab === 'aging' ? `Phân tích Tuổi nợ (${agingKind})` : 'Bảng kê Hóa đơn Công nợ Phải thu / Phải trả',
-    onExportExcel: () => (tab === 'aging' ? api.exportAgingXlsx({ kind: agingKind }) : exportInvoices('xlsx')),
-    onExportPdf: () => (tab === 'aging' ? api.exportAgingPdf({ kind: agingKind }) : exportInvoices('pdf'))
-  }, [tab, agingKind, kind, status, q])
+    title: tab === 'aging' ? `Phân tích Tuổi nợ (${agingKind})` : tab === 'dunning' ? 'Lịch Nhắc nợ AR 131 & VietQR' : 'Bảng kê Hóa đơn Công nợ Phải thu / Phải trả',
+    onExportExcel: () => (tab === 'aging' ? api.exportAgingXlsx({ kind: agingKind }) : tab === 'dunning' ? exportDunning('xlsx') : exportInvoices('xlsx')),
+    onExportPdf: () => (tab === 'aging' ? api.exportAgingPdf({ kind: agingKind }) : tab === 'dunning' ? exportDunning('pdf') : exportInvoices('pdf'))
+  }, [tab, agingKind, kind, status, q, dunning])
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -173,6 +218,7 @@ export function ArApAgingPage({ onOpenXml, onDownload }) {
         <div className="tabs">
           <button type="button" className={`tab-btn ${tab === 'invoices' ? 'active' : ''}`} onClick={() => setTab('invoices')}>Hóa đơn &amp; Khớp thanh toán</button>
           <button type="button" className={`tab-btn ${tab === 'aging' ? 'active' : ''}`} onClick={() => setTab('aging')}>Phân tích Tuổi nợ 5 nhóm (Aging)</button>
+          <button type="button" className={`tab-btn ${tab === 'dunning' ? 'active' : ''}`} onClick={() => setTab('dunning')}>Lịch Nhắc nợ AR 131 &amp; VietQR ({dunning?.totalCount ?? 0})</button>
         </div>
 
         <Flash msg={msg} onClose={() => setMsg(null)} />
@@ -265,7 +311,7 @@ export function ArApAgingPage({ onOpenXml, onDownload }) {
             </div>
             <PaginationBar page={invPaged.page} pageSize={pageSize} total={invPaged.total} onPage={setPage} onPageSize={s => { setPageSize(s); setPage(1) }} />
           </>
-        ) : (
+        ) : tab === 'aging' ? (
           <>
             <div className="filter-bar">
               <div className="f-item" style={{ maxWidth: 260 }}>
@@ -280,6 +326,11 @@ export function ArApAgingPage({ onOpenXml, onDownload }) {
                   <span className="badge primary">Tổng dư {aging.kind}: {fmtMoney(aging.totalRemaining)}</span>
                   <span className="badge danger">Quá hạn: {fmtMoney(aging.overdueRemaining)}</span>
                   <span className="badge warning">{aging.kind === 'AR' ? 'DSO' : 'DPO'}: {aging.daysMetric} ngày</span>
+                  {aging.kind === 'AR' && (
+                    <button type="button" className="btn sm" disabled={dunningBusy} onClick={() => sendDunningBatch([])}>
+                      {dunningBusy ? 'Đang gửi...' : 'Gửi Lô Nhắc nợ AR + VietQR'}
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -339,8 +390,145 @@ export function ArApAgingPage({ onOpenXml, onDownload }) {
               </>
             )}
           </>
+        ) : (
+          <>
+            <div className="filter-bar">
+              <div className="f-item" style={{ maxWidth: 220 }}>
+                <label>Lọc nhóm tuổi nợ</label>
+                <select value={dunningBucket} onChange={e => setDunningBucket(e.target.value)}>
+                  <option value="all">Tất cả nhóm tuổi nợ</option>
+                  <option value="Trong hạn">Trong hạn</option>
+                  <option value="1-30 ngày">1–30 ngày</option>
+                  <option value="31-60 ngày">31–60 ngày</option>
+                  <option value="61-90 ngày">61–90 ngày</option>
+                  <option value=">90 ngày">&gt;90 ngày</option>
+                </select>
+              </div>
+              <div className="f-item" style={{ maxWidth: 240 }}>
+                <label>Kênh gửi nhắc nợ hàng loạt</label>
+                <select value={dunningChannel} onChange={e => setDunningChannel(e.target.value)}>
+                  <option value="Email Brevo + Zalo ZNS">Email Brevo + Zalo ZNS</option>
+                  <option value="Email Brevo">Email Brevo</option>
+                  <option value="Zalo ZNS">Zalo ZNS</option>
+                </select>
+              </div>
+              <div className="row" style={{ flex: 1, justifyContent: 'flex-end' }}>
+                <button type="button" className="btn ghost sm" onClick={loadDunning}>Làm mới</button>
+                <button type="button" className="btn sm" disabled={dunningBusy} onClick={() => sendDunningBatch()}>
+                  {dunningBusy ? 'Đang phát hành...' : selectedScheduleIds.length > 0 ? `Gửi Nhắc nợ (${selectedScheduleIds.length} HĐ)` : 'Gửi Lô Nhắc nợ AR + VietQR'}
+                </button>
+              </div>
+            </div>
+
+            <div className="table-wrap" data-no-row-detail="true">
+              <table>
+                <thead>
+                  <tr>
+                    <th style={{ width: 34, textAlign: 'center' }}>
+                      <input
+                        type="checkbox"
+                        aria-label="Chọn tất cả lịch nhắc nợ"
+                        style={{ width: 15, height: 15 }}
+                        checked={(dunning?.items || []).length > 0 && selectedScheduleIds.length === (dunning?.items || []).length}
+                        onChange={() => {
+                          const all = (dunning?.items || []).map(x => x.id)
+                          setSelectedScheduleIds(selectedScheduleIds.length === all.length ? [] : all)
+                        }}
+                      />
+                    </th>
+                    <th>Mã lịch / Số HĐ</th>
+                    <th>Đối tác &amp; Ngân hàng nhận</th>
+                    <th>Nhóm tuổi nợ</th>
+                    <th className="right">Còn phải thu (131)</th>
+                    <th>Cấp nhắc &amp; Kênh</th>
+                    <th>Liên kết VietQR</th>
+                    <th>Trạng thái</th>
+                    <th className="right">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(dunning?.items || []).map(s => {
+                    const checked = selectedScheduleIds.includes(s.id)
+                    return (
+                      <tr key={s.id}>
+                        <td className="center">
+                          <input
+                            type="checkbox"
+                            aria-label={`Chọn ${s.invoiceNo}`}
+                            style={{ width: 15, height: 15 }}
+                            checked={checked}
+                            onChange={() => setSelectedScheduleIds(prev => prev.includes(s.id) ? prev.filter(x => x !== s.id) : [...prev, s.id])}
+                          />
+                        </td>
+                        <td>
+                          <div className="mono" style={{ fontWeight: 700, color: 'var(--brand)' }}>{s.invoiceNo}</div>
+                          <div className="muted mono" style={{ fontSize: 11 }}>{s.scheduleCode} · Hạn {fmtDate(s.dueDate)}</div>
+                        </td>
+                        <td>
+                          <div style={{ fontWeight: 600 }}>{s.partnerName}</div>
+                          <div className="muted mono" style={{ fontSize: 11 }}>{s.partnerCode} · BIN {s.bankBin} ({s.bankAccountNo})</div>
+                        </td>
+                        <td>
+                          <span className={`badge ${s.daysOverdue > 60 ? 'danger' : s.daysOverdue > 0 ? 'warning' : 'success'}`}>{s.agingBucket}</span>
+                          <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>Quá hạn <b>{s.daysOverdue}</b> ngày</div>
+                        </td>
+                        <td className="right tnum" style={{ fontWeight: 700, color: s.remainingAmount > 0 ? 'var(--err)' : 'var(--ok)' }}>{fmtMoney(s.remainingAmount)}</td>
+                        <td>
+                          <div style={{ fontWeight: 600, fontSize: 12 }}>Bậc {s.stageLevel}: {s.escalationStage}</div>
+                          <div className="muted" style={{ fontSize: 11 }}>{s.channel} · Đã gửi {s.sentCount} lần</div>
+                        </td>
+                        <td>
+                          {s.vietQrUrl ? (
+                            <button type="button" className="btn ghost xs" onClick={() => setQrPreview(s)}>Xem mã VietQR</button>
+                          ) : '—'}
+                        </td>
+                        <td>
+                          <span className={`badge ${s.status === 'Paid' ? 'success' : s.status === 'Escalated' ? 'danger' : s.status === 'Sent' ? 'primary' : 'secondary'}`}>
+                            {s.status === 'Paid' ? 'Đã tất toán' : s.status === 'Escalated' ? 'Thu hồi cấp 4' : s.status === 'Sent' ? 'Đã gửi QR' : 'Chờ gửi'}
+                          </span>
+                        </td>
+                        <td className="right">
+                          <button type="button" className="btn xs" disabled={dunningBusy || s.remainingAmount <= 0} onClick={() => sendDunningBatch([s.id])}>Gửi QR</button>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                  {(!dunning?.items || dunning.items.length === 0) && (
+                    <tr><td colSpan={9} className="muted center" style={{ padding: 20 }}>Chưa có lịch nhắc nợ công nợ AR 131.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
+
+      {qrPreview && (
+        <Modal title={`Mã VietQR Động Công nợ — ${qrPreview.invoiceNo}`} onClose={() => setQrPreview(null)} wide>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16 }}>
+            <div style={{ textAlign: 'center', padding: 12, background: '#f0fdf4', borderRadius: 10, border: '1px solid var(--brand-border)' }}>
+              <img src={qrPreview.vietQrUrl} alt={`VietQR ${qrPreview.invoiceNo}`} style={{ width: '100%', maxWidth: 220, borderRadius: 8, background: '#fff', padding: 6 }} />
+              <div className="mono" style={{ fontSize: 11, wordBreak: 'break-all', marginTop: 8 }}>{qrPreview.vietQrUrl}</div>
+            </div>
+            <div style={{ display: 'grid', gap: 8, alignContent: 'start' }}>
+              <div className="dl">
+                <div className="dl-item"><span className="k">Đối tác</span><span className="v">{qrPreview.partnerName}</span></div>
+                <div className="dl-item"><span className="k">Số tiền phải thu</span><span className="v tnum" style={{ color: 'var(--err)' }}>{fmtMoney(qrPreview.remainingAmount)}</span></div>
+                <div className="dl-item"><span className="k">Ngân hàng nhận</span><span className="v mono">BIN {qrPreview.bankBin} · {qrPreview.bankAccountNo}</span></div>
+                <div className="dl-item"><span className="k">Nhóm tuổi nợ</span><span className="v">{qrPreview.agingBucket} ({qrPreview.daysOverdue} ngày)</span></div>
+              </div>
+              <div>
+                <label>Chuỗi EMVCo VietQR (NAPAS 247)</label>
+                <textarea readOnly rows={3} className="mono" style={{ fontSize: 11 }} value={qrPreview.vietQrPayload || ''} />
+              </div>
+            </div>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
+            <button type="button" className="btn gray sm" onClick={() => setQrPreview(null)}>Đóng</button>
+            <button type="button" className="btn sm" disabled={dunningBusy || qrPreview.remainingAmount <= 0} onClick={() => { sendDunningBatch([qrPreview.id]); setQrPreview(null) }}>Gửi nhắc nợ + VietQR ngay</button>
+          </div>
+        </Modal>
+      )}
 
       {showCreate && (
         <Modal title="Lập Hóa đơn Công nợ AR (131) / AP (331)" onClose={() => setShowCreate(false)} wide>

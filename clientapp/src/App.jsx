@@ -493,13 +493,14 @@ function AppInner() {
   }
 
   useEffect(() => {
+    if (!session.authenticated) return
     Promise.all([api.org(), api.dashboard()])
       .then(([o, d]) => {
         setOrg(o.data)
         setCacheHdr(d.cache)
       })
       .catch(e => setGlobalMsg({ ok: false, text: e?.message || 'Lỗi kết nối API kế toán.' }))
-  }, [refreshKey])
+  }, [refreshKey, session.authenticated])
 
   useEffect(() => {
     const h = e => {

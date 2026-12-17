@@ -978,6 +978,64 @@ public class ApiV1Controller : ControllerBase
         catch (Exception e) { return BadRequest(new { error = e.Message }); }
     }
 
+    // ==================== Bank Auto-Clearing Rules & VietQR Webhook Gạch nợ 112/131 ====================
+
+    [HttpGet("bank-clearing-rules")]
+    public async Task<IActionResult> ListBankClearingRules([FromQuery] string? search, [FromQuery] int page = 1, [FromQuery] int pageSize = 15)
+        => Ok(await Ent.QueryBankAutoClearingRulesAsync(search, page, pageSize));
+
+    [HttpPost("bank-clearing-rules")]
+    public async Task<IActionResult> SaveBankClearingRule([FromBody] BankAutoClearingRule input)
+    {
+        try { return Ok(await Ent.SaveBankAutoClearingRuleAsync(input)); }
+        catch (Exception e) { return BadRequest(new { error = e.Message }); }
+    }
+
+    [HttpPut("bank-clearing-rules/{id:int}")]
+    public async Task<IActionResult> UpdateBankClearingRule(int id, [FromBody] BankAutoClearingRule input)
+    {
+        try { input.Id = id; return Ok(await Ent.SaveBankAutoClearingRuleAsync(input)); }
+        catch (Exception e) { return BadRequest(new { error = e.Message }); }
+    }
+
+    [HttpDelete("bank-clearing-rules/{id:int}")]
+    public async Task<IActionResult> DeleteBankClearingRule(int id)
+    {
+        try { await Ent.DeleteBankAutoClearingRuleAsync(id); return Ok(new { ok = true }); }
+        catch (Exception e) { return BadRequest(new { error = e.Message }); }
+    }
+
+    [HttpPost("webhooks/bank-credit-auto-clear")]
+    public async Task<IActionResult> BankCreditAutoClear([FromBody] BankCreditWebhookReq req)
+    {
+        try
+        {
+            var actor = User.Identity?.Name ?? User.FindFirst("email")?.Value ?? "webhook-vietqr";
+            var res = await Ent.ProcessBankCreditAutoClearAsync(req, actor);
+            await cache.RemoveByPrefixAsync($"acc:dash:{tenant.OrgId}");
+            return Ok(res);
+        }
+        catch (Exception e) { return BadRequest(new { error = e.Message }); }
+    }
+
+    // ==================== AR Aging Dunning Schedules & Dynamic VietQR Batch ====================
+
+    [HttpGet("ar-aging/dunning-schedules")]
+    public async Task<IActionResult> ListArDunningSchedules([FromQuery] string? bucket, [FromQuery] string? status, [FromQuery] string? search)
+        => Ok(await Ent.GetArDunningSchedulesAsync(bucket, status, search));
+
+    [HttpPost("ar-aging/send-dunning-batch")]
+    public async Task<IActionResult> SendArDunningBatch([FromBody] ArDunningBatchReq? req)
+    {
+        try
+        {
+            var actor = User.Identity?.Name ?? User.FindFirst("email")?.Value ?? "arap_acc";
+            var res = await Ent.SendArDunningBatchAsync(req ?? new ArDunningBatchReq(), actor);
+            return Ok(res);
+        }
+        catch (Exception e) { return BadRequest(new { error = e.Message }); }
+    }
+
     private static JournalEntry MapEntryReq(EntryReq r) => new()
     {
         Date = r.Date == default ? DateTime.Today : r.Date,

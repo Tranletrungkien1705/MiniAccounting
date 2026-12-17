@@ -695,6 +695,102 @@ public static class Seeder
             );
             await db.SaveChangesAsync();
         }
+
+        if (!await db.BankAutoClearingRules.IgnoreQueryFilters().AnyAsync(x => x.OrgId == orgId))
+        {
+            var vcb = await db.BankAccounts.IgnoreQueryFilters().FirstOrDefaultAsync(b => b.OrgId == orgId && b.Code == "VCB-VND");
+            var tcb = await db.BankAccounts.IgnoreQueryFilters().FirstOrDefaultAsync(b => b.OrgId == orgId && b.Code == "TCB-VND");
+            db.BankAutoClearingRules.AddRange(
+                new BankAutoClearingRule
+                {
+                    OrgId = orgId, RuleCode = "ACR-VIETQR-AR",
+                    RuleName = "Gạch nợ tự động VietQR theo mã hóa đơn AR (HD-...)",
+                    BankAccountId = null, BankCode = "ALL",
+                    RegexPattern = @"(HD-[A-Z0-9]+-\d{4}-\d{2,5}|HD-\d{4}-\d{2,5})",
+                    MatchField = "Description", DebitAccountCode = "112", CreditAccountCode = "131",
+                    AmountToleranceVnd = 2000m, Priority = 1, AutoPost = true, IsActive = true,
+                    Notes = "Trích xuất mã hóa đơn từ nội dung chuyển khoản VietQR NAPAS 247 và lập Phiếu thu Nợ 112 / Có 131"
+                },
+                new BankAutoClearingRule
+                {
+                    OrgId = orgId, RuleCode = "ACR-ECOM-SP-TT",
+                    RuleName = "Đối soát tiền sàn TMĐT Shopee / TikTok (HD-SP / HD-TT)",
+                    BankAccountId = null, BankCode = "VCB",
+                    RegexPattern = @"(HD-(?:SP|TT)-\d{4}-\d{3,5})",
+                    MatchField = "Both", DebitAccountCode = "112", CreditAccountCode = "131",
+                    AmountToleranceVnd = 5000m, Priority = 2, AutoPost = true, IsActive = true,
+                    Notes = "Khớp khoản giải ngân ví sàn TMĐT vào tài khoản Vietcombank"
+                },
+                new BankAutoClearingRule
+                {
+                    OrgId = orgId, RuleCode = "ACR-TCB-DEBT",
+                    RuleName = "Thu nợ quá hạn qua Techcombank (HD-TD / HD-SR)",
+                    BankAccountId = null, BankCode = "TCB",
+                    RegexPattern = @"(HD-(?:TD|SR)-\d{4}-\d{3,5})",
+                    MatchField = "Description", DebitAccountCode = "112", CreditAccountCode = "131",
+                    AmountToleranceVnd = 1000m, Priority = 3, AutoPost = true, IsActive = true,
+                    Notes = "Gạch nợ công nợ B2B / Showroom chuyển khoản qua Techcombank"
+                }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.ArDunningSchedules.IgnoreQueryFilters().AnyAsync(x => x.OrgId == orgId))
+        {
+            var openAr = (await db.ArApInvoices.IgnoreQueryFilters()
+                .Where(i => i.OrgId == orgId && i.InvoiceKind == "AR" && i.Status != "Draft" && i.Status != "Cancelled")
+                .ToListAsync())
+                .Where(i => i.RemainingAmount > 0)
+                .ToList();
+            var vcb = await db.BankAccounts.IgnoreQueryFilters().FirstOrDefaultAsync(b => b.OrgId == orgId && b.Code == "VCB-VND");
+            var bin = vcb?.VietQrBin ?? "970436";
+            var accNo = vcb?.AccountNumber ?? "0011008899123";
+            var accName = vcb?.AccountHolder ?? "CTY CP VINACORE ENTERPRISE";
+            var allPartners = await db.Partners.IgnoreQueryFilters().Where(p => p.OrgId == orgId).ToListAsync();
+
+            var idx = 1;
+            foreach (var inv in openAr)
+            {
+                var remain = inv.RemainingAmount;
+                var days = Math.Max(0, (t - inv.DueDate.Date).Days);
+                var bucket = days <= 0 ? "Trong hạn" : days <= 30 ? "1-30 ngày" : days <= 60 ? "31-60 ngày" : days <= 90 ? "61-90 ngày" : ">90 ngày";
+                var level = days > 60 ? 4 : days > 30 ? 3 : days > 0 ? 2 : 1;
+                var stage = level switch { 1 => "Nhắc nhẹ trước hạn", 2 => "Nhắc lần 1 + VietQR", 3 => "Cảnh báo quá hạn lần 2", _ => "Chuyển thu hồi công nợ" };
+                var p = allPartners.FirstOrDefault(x => x.Id == inv.PartnerId);
+                var addInfo = $"TT {inv.InvoiceNo} {inv.PartnerCode}".Trim();
+                db.ArDunningSchedules.Add(new ArDunningSchedule
+                {
+                    OrgId = orgId,
+                    ScheduleCode = $"DUN-{t:yyMM}-{idx:D4}",
+                    InvoiceId = inv.Id,
+                    InvoiceNo = inv.InvoiceNo,
+                    PartnerId = inv.PartnerId,
+                    PartnerCode = inv.PartnerCode,
+                    PartnerName = inv.PartnerName,
+                    ContactEmail = p?.Email ?? "ketoan@doitac.vn",
+                    ContactPhone = p?.Phone ?? "0909112233",
+                    DueDate = inv.DueDate,
+                    DaysOverdue = days,
+                    AgingBucket = bucket,
+                    StageLevel = level,
+                    EscalationStage = stage,
+                    Channel = "Email Brevo + Zalo ZNS",
+                    RemainingAmount = remain,
+                    BankBin = bin,
+                    BankAccountNo = accNo,
+                    BankAccountName = accName,
+                    VietQrUrl = Services.VietQrPayloadHelper.BuildVietQrImageUrl(bin, accNo, remain, addInfo, accName),
+                    VietQrPayload = Services.VietQrPayloadHelper.BuildEmvCoPayload(bin, accNo, (long)Math.Round(remain, 0), inv.InvoiceNo, accName),
+                    Status = days > 60 ? "Escalated" : "Pending",
+                    SentCount = days > 0 ? 1 : 0,
+                    LastSentAt = days > 0 ? t.AddDays(-1) : null,
+                    NextRunDate = t.AddDays(days > 30 ? 1 : 3),
+                    Notes = inv.Notes
+                });
+                idx++;
+            }
+            if (idx > 1) await db.SaveChangesAsync();
+        }
     }
 
     /// <summary>Seed hệ thống tài khoản chuẩn TT133 cho 1 tổ chức (dùng cả org mặc định lẫn org mới đăng ký).</summary>

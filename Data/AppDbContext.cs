@@ -33,6 +33,8 @@ public class AppDbContext : DbContext
     public DbSet<AccountingItem> AccountingItems => Set<AccountingItem>();
     public DbSet<PostingTemplate> PostingTemplates => Set<PostingTemplate>();
     public DbSet<IntegrationInboxEvent> IntegrationInboxEvents => Set<IntegrationInboxEvent>();
+    public DbSet<BankAutoClearingRule> BankAutoClearingRules => Set<BankAutoClearingRule>();
+    public DbSet<ArDunningSchedule> ArDunningSchedules => Set<ArDunningSchedule>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -213,6 +215,28 @@ public class AppDbContext : DbContext
         {
             e.HasIndex(x => new { x.OrgId, x.EventId }).IsUnique();
             e.Property(x => x.Amount).HasPrecision(18, 2);
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<BankAutoClearingRule>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.RuleCode }).IsUnique();
+            e.Property(x => x.RuleCode).HasMaxLength(40);
+            e.Property(x => x.RuleName).HasMaxLength(200);
+            e.Property(x => x.BankCode).HasMaxLength(20);
+            e.Property(x => x.DebitAccountCode).HasMaxLength(20);
+            e.Property(x => x.CreditAccountCode).HasMaxLength(20);
+            e.Property(x => x.AmountToleranceVnd).HasPrecision(18, 2);
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<ArDunningSchedule>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.ScheduleCode }).IsUnique();
+            e.HasIndex(x => new { x.OrgId, x.InvoiceNo });
+            e.Property(x => x.ScheduleCode).HasMaxLength(40);
+            e.Property(x => x.InvoiceNo).HasMaxLength(40);
+            e.Property(x => x.AgingBucket).HasMaxLength(32);
+            e.Property(x => x.Status).HasMaxLength(24);
+            e.Property(x => x.RemainingAmount).HasPrecision(18, 2);
             e.HasQueryFilter(x => x.OrgId == _orgId);
         });
     }

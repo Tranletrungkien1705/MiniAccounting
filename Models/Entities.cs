@@ -452,3 +452,61 @@ public class IntegrationInboxEvent : IOrgOwned
     public DateTime ReceivedAt { get; set; } = DateTime.Now;
     public DateTime? ProcessedAt { get; set; }
 }
+
+/// <summary>Quy tắc trích xuất mã hóa đơn bằng Regex từ biến động số dư VietQR / Ngân hàng để tự động gạch nợ AR 131 (Nợ 112 / Có 131).</summary>
+public class BankAutoClearingRule : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string RuleCode { get; set; } = "";
+    public string RuleName { get; set; } = "";
+    public int? BankAccountId { get; set; }
+    public string BankCode { get; set; } = "ALL"; // ALL | VCB | TCB | ...
+    public string RegexPattern { get; set; } = @"(HD-[A-Z0-9]+-\d{4}-\d{2,5}|HD-\d{4}-\d{2,5})";
+    public string MatchField { get; set; } = "Description"; // Description | RefNo | Both
+    public string DebitAccountCode { get; set; } = "112";
+    public string CreditAccountCode { get; set; } = "131";
+    public decimal AmountToleranceVnd { get; set; } = 2000m;
+    public int Priority { get; set; } = 1;
+    public bool AutoPost { get; set; } = true;
+    public bool IsActive { get; set; } = true;
+    public int MatchCount { get; set; }
+    public DateTime? LastMatchedAt { get; set; }
+    public string? Notes { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+}
+
+/// <summary>Lịch nhắc nợ tự động công nợ phải thu AR 131 theo nhóm tuổi nợ kèm mã VietQR động.</summary>
+public class ArDunningSchedule : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string ScheduleCode { get; set; } = "";
+    public int? InvoiceId { get; set; }
+    public string InvoiceNo { get; set; } = "";
+    public int? PartnerId { get; set; }
+    public string PartnerCode { get; set; } = "";
+    public string PartnerName { get; set; } = "";
+    public string? ContactEmail { get; set; }
+    public string? ContactPhone { get; set; }
+    public DateTime DueDate { get; set; } = DateTime.Today;
+    public int DaysOverdue { get; set; }
+    public string AgingBucket { get; set; } = "1-30 ngày"; // Trong hạn | 1-30 ngày | 31-60 ngày | 61-90 ngày | >90 ngày
+    public int StageLevel { get; set; } = 1;
+    public string EscalationStage { get; set; } = "Nhắc lần 1 + VietQR";
+    public string Channel { get; set; } = "Email Brevo + Zalo ZNS";
+    public decimal RemainingAmount { get; set; }
+    public string BankBin { get; set; } = "970436";
+    public string BankAccountNo { get; set; } = "0011008899123";
+    public string BankAccountName { get; set; } = "CTY CP VINACORE ENTERPRISE";
+    public string VietQrUrl { get; set; } = "";
+    public string VietQrPayload { get; set; } = "";
+    public string Status { get; set; } = "Pending"; // Pending | Sent | Escalated | Paid
+    public int SentCount { get; set; }
+    public DateTime? LastSentAt { get; set; }
+    public DateTime? NextRunDate { get; set; }
+    public string? LastBatchRef { get; set; }
+    public string? Notes { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+    public DateTime UpdatedAt { get; set; } = DateTime.Now;
+}

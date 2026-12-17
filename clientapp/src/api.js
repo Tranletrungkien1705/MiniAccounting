@@ -155,6 +155,16 @@ export const api = {
   importBankFeed: (b) => req('/treasury/bank-feed/import', { method: 'POST', body: b }),
   matchBankFeedLine: (id, b) => req(`/treasury/bank-feed/${id}/match`, { method: 'POST', body: b }),
 
+  // Bank Auto-Clearing Rules & VietQR Credit Webhook
+  bankClearingRules: (p) => req(`/bank-clearing-rules${qs(p)}`),
+  saveBankClearingRule: (b) => b.id ? req(`/bank-clearing-rules/${b.id}`, { method: 'PUT', body: b }) : req('/bank-clearing-rules', { method: 'POST', body: b }),
+  deleteBankClearingRule: (id) => req(`/bank-clearing-rules/${id}`, { method: 'DELETE' }),
+  bankCreditAutoClear: (b) => req('/webhooks/bank-credit-auto-clear', { method: 'POST', body: b }),
+
+  // AR Aging Dunning Schedules & Batch VietQR Dispatch
+  arDunningSchedules: (p) => req(`/ar-aging/dunning-schedules${qs(p)}`),
+  sendArDunningBatch: (b = {}) => req('/ar-aging/send-dunning-batch', { method: 'POST', body: b }),
+
   // Wave 2 & 3: Fixed Assets TSCĐ TT45 & Depreciation
   fixedAssets: (p) => req(`/fixed-assets${qs(p)}`),
   createFixedAsset: (b) => req('/fixed-assets', { method: 'POST', body: b }),

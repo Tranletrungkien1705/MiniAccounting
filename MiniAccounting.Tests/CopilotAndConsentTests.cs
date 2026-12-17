@@ -178,6 +178,11 @@ public sealed class CopilotAndConsentTests
                 psi.Environment["SSO_AUTHORITY"] = "https://minisso-pw2f.onrender.com";
 
             var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start MiniAccounting host");
+            var errBuf = new System.Text.StringBuilder();
+            proc.OutputDataReceived += (_, _) => { };
+            proc.ErrorDataReceived += (_, e) => { if (e.Data is not null) lock (errBuf) errBuf.AppendLine(e.Data); };
+            proc.BeginOutputReadLine();
+            proc.BeginErrorReadLine();
             var baseUri = new Uri($"http://127.0.0.1:{port}");
             var host = new AccountingApiHost(proc, dbPath, baseUri);
 
@@ -186,7 +191,8 @@ public sealed class CopilotAndConsentTests
             {
                 if (proc.HasExited)
                 {
-                    var err = await proc.StandardError.ReadToEndAsync();
+                    string err;
+                    lock (errBuf) err = errBuf.ToString();
                     throw new InvalidOperationException($"MiniAccounting exited ({proc.ExitCode}): {err}");
                 }
                 try

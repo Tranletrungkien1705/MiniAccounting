@@ -1,3 +1,5 @@
+using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using MiniAccounting.Data;
 using MiniAccounting.Models;
@@ -21,6 +23,82 @@ public record CashFlowStatementResult(DateTime From, DateTime To, decimal Openin
 
 public record ControlTowerCheckRow(string Code, string Title, decimal GlBalance, decimal SubLedgerBalance, decimal Variance, string Status, string Detail);
 public record ControlTowerResult(decimal GlAr131, decimal SubAr, decimal GlAp331, decimal SubAp, decimal GlCash111112, decimal SubCash, decimal Tt78Revenue, decimal GlSales5113331, int PendingDraftEntries, int FailedInboxCount, List<ControlTowerCheckRow> Checks, List<IntegrationInboxEvent> RecentEvents);
+
+public record BankCreditWebhookReq(
+    string? EventId = null,
+    int? BankAccountId = null,
+    string? BankCode = null,
+    string? AccountNumber = null,
+    string? RefNo = null,
+    DateTime? TxnDate = null,
+    decimal Amount = 0m,
+    string? Description = null,
+    string? CounterpartyName = null,
+    string? SourceApp = null,
+    string? Actor = null);
+
+public record BankAutoClearResult(
+    bool Matched,
+    bool IdempotentHit,
+    string EventId,
+    string RefNo,
+    decimal WebhookAmount,
+    decimal ClearedAmount,
+    string? ExtractedInvoiceCode,
+    string? MatchedRuleCode,
+    string? MatchedRuleName,
+    int? InvoiceId,
+    string? InvoiceNo,
+    string? PartnerName,
+    int? JournalEntryId,
+    string? EntryNo,
+    string? AllocationNo,
+    int? BankStatementLineId,
+    string Status,
+    string Message);
+
+public record ArDunningBatchReq(
+    List<int>? ScheduleIds = null,
+    List<int>? InvoiceIds = null,
+    string? AgingBucket = null,
+    int? MinDaysOverdue = null,
+    string? Channel = null,
+    int? BankAccountId = null,
+    string? Note = null,
+    string? Actor = null);
+
+public record ArDunningScheduleOverview(
+    List<ArDunningSchedule> Items,
+    int TotalCount,
+    decimal TotalRemaining,
+    decimal OverdueRemaining,
+    int Over30Count,
+    int SentSchedulesCount);
+
+public record ArDunningBatchItemResult(
+    int ScheduleId,
+    string ScheduleCode,
+    int? InvoiceId,
+    string InvoiceNo,
+    string PartnerName,
+    string AgingBucket,
+    int DaysOverdue,
+    decimal RemainingAmount,
+    int StageLevel,
+    string EscalationStage,
+    string Channel,
+    string VietQrUrl,
+    string VietQrPayload,
+    string Status);
+
+public record ArDunningBatchResult(
+    string BatchRef,
+    int SentCount,
+    decimal TotalAmount,
+    string Channel,
+    DateTime SentAt,
+    List<ArDunningBatchItemResult> Items,
+    string Message);
 
 public interface IEnterpriseModulesService
 {
@@ -76,6 +154,16 @@ public interface IEnterpriseModulesService
 
     Task<ControlTowerResult> GetControlTowerAsync();
     Task<IntegrationInboxEvent> IngestIntegrationEventAsync(IntegrationInboxEvent input);
+
+    // Bank Auto-Clearing Rules & VietQR Webhook Gạch nợ 112/131
+    Task<PagedResult<BankAutoClearingRule>> QueryBankAutoClearingRulesAsync(string? search, int page, int pageSize);
+    Task<BankAutoClearingRule> SaveBankAutoClearingRuleAsync(BankAutoClearingRule input);
+    Task DeleteBankAutoClearingRuleAsync(int id);
+    Task<BankAutoClearResult> ProcessBankCreditAutoClearAsync(BankCreditWebhookReq req, string actor);
+
+    // AR Aging Dunning Schedules & Batch VietQR Dispatch
+    Task<ArDunningScheduleOverview> GetArDunningSchedulesAsync(string? bucket, string? status, string? search);
+    Task<ArDunningBatchResult> SendArDunningBatchAsync(ArDunningBatchReq req, string actor);
 }
 
 public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) : IEnterpriseModulesService
@@ -1120,6 +1208,694 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
         await AddAuditAsync("INGEST_WEBHOOK", "IntegrationInboxEvent", input.EventId, input.SourceApp, $"{input.EventType} · {input.RefNo} ({input.Amount:N0}đ)");
         await db.SaveChangesAsync();
         return input;
+    }
+
+    // ==================== 7. Bank Auto-Clearing Rules & VietQR Credit Webhook ====================
+
+    public async Task<PagedResult<BankAutoClearingRule>> QueryBankAutoClearingRulesAsync(string? search, int page, int pageSize)
+    {
+        var list = await db.BankAutoClearingRules.AsNoTracking()
+            .OrderBy(r => r.Priority).ThenBy(r => r.RuleCode).ToListAsync();
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var s = search.Trim();
+            list = list.Where(r =>
+                r.RuleCode.Contains(s, StringComparison.OrdinalIgnoreCase)
+                || r.RuleName.Contains(s, StringComparison.OrdinalIgnoreCase)
+                || r.BankCode.Contains(s, StringComparison.OrdinalIgnoreCase)
+                || r.RegexPattern.Contains(s, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+        return Paginate(list, page, pageSize);
+    }
+
+    public async Task<BankAutoClearingRule> SaveBankAutoClearingRuleAsync(BankAutoClearingRule input)
+    {
+        if (string.IsNullOrWhiteSpace(input.RuleCode) || string.IsNullOrWhiteSpace(input.RuleName))
+            throw new InvalidOperationException("Mã quy tắc và Tên quy tắc gạch nợ là bắt buộc.");
+        if (string.IsNullOrWhiteSpace(input.RegexPattern))
+            throw new InvalidOperationException("Biểu thức Regex trích mã hóa đơn không được trống.");
+        try
+        {
+            _ = new Regex(input.RegexPattern.Trim(), RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(200));
+        }
+        catch (ArgumentException ex)
+        {
+            throw new InvalidOperationException($"Biểu thức Regex không hợp lệ: {ex.Message}");
+        }
+
+        var code = input.RuleCode.Trim().ToUpperInvariant();
+        var debitAcc = string.IsNullOrWhiteSpace(input.DebitAccountCode) ? "112" : input.DebitAccountCode.Trim();
+        var creditAcc = string.IsNullOrWhiteSpace(input.CreditAccountCode) ? "131" : input.CreditAccountCode.Trim();
+        var matchField = input.MatchField is "Description" or "RefNo" or "Both" ? input.MatchField : "Description";
+
+        if (input.Id > 0)
+        {
+            var row = await db.BankAutoClearingRules.FirstOrDefaultAsync(r => r.Id == input.Id)
+                ?? throw new InvalidOperationException("Không tìm thấy quy tắc gạch nợ tự động.");
+            row.RuleCode = code;
+            row.RuleName = input.RuleName.Trim();
+            row.BankAccountId = input.BankAccountId;
+            row.BankCode = string.IsNullOrWhiteSpace(input.BankCode) ? "ALL" : input.BankCode.Trim().ToUpperInvariant();
+            row.RegexPattern = input.RegexPattern.Trim();
+            row.MatchField = matchField;
+            row.DebitAccountCode = debitAcc;
+            row.CreditAccountCode = creditAcc;
+            row.AmountToleranceVnd = Math.Max(0m, input.AmountToleranceVnd);
+            row.Priority = Math.Max(1, input.Priority);
+            row.AutoPost = input.AutoPost;
+            row.IsActive = input.IsActive;
+            row.Notes = input.Notes?.Trim();
+            await db.SaveChangesAsync();
+            return row;
+        }
+
+        if (await db.BankAutoClearingRules.AnyAsync(r => r.RuleCode == code))
+            throw new InvalidOperationException($"Mã quy tắc '{code}' đã tồn tại.");
+
+        input.RuleCode = code;
+        input.RuleName = input.RuleName.Trim();
+        input.BankCode = string.IsNullOrWhiteSpace(input.BankCode) ? "ALL" : input.BankCode.Trim().ToUpperInvariant();
+        input.RegexPattern = input.RegexPattern.Trim();
+        input.MatchField = matchField;
+        input.DebitAccountCode = debitAcc;
+        input.CreditAccountCode = creditAcc;
+        input.AmountToleranceVnd = Math.Max(0m, input.AmountToleranceVnd);
+        input.Priority = Math.Max(1, input.Priority);
+        input.CreatedAt = DateTime.Now;
+        db.BankAutoClearingRules.Add(input);
+        await db.SaveChangesAsync();
+        return input;
+    }
+
+    public async Task DeleteBankAutoClearingRuleAsync(int id)
+    {
+        var row = await db.BankAutoClearingRules.FirstOrDefaultAsync(r => r.Id == id)
+            ?? throw new InvalidOperationException("Không tìm thấy quy tắc gạch nợ tự động.");
+        db.BankAutoClearingRules.Remove(row);
+        await db.SaveChangesAsync();
+    }
+
+    public async Task<BankAutoClearResult> ProcessBankCreditAutoClearAsync(BankCreditWebhookReq req, string actor)
+    {
+        if (req.Amount <= 0)
+            throw new InvalidOperationException("Số tiền báo Có ngân hàng (Amount) phải lớn hơn 0.");
+
+        var refNo = string.IsNullOrWhiteSpace(req.RefNo)
+            ? $"VQR-{DateTime.UtcNow:yyMMddHHmmss}-{Random.Shared.Next(100, 999)}"
+            : req.RefNo.Trim();
+        var eventId = string.IsNullOrWhiteSpace(req.EventId) ? $"WH-ACR-{refNo}" : req.EventId.Trim();
+        var desc = req.Description?.Trim() ?? "";
+        var txnDate = req.TxnDate?.Date ?? DateTime.Today;
+        var sourceApp = string.IsNullOrWhiteSpace(req.SourceApp) ? "VietQR-Webhook" : req.SourceApp.Trim();
+        var effectiveActor = string.IsNullOrWhiteSpace(req.Actor) ? actor : req.Actor.Trim();
+
+        // Idempotent guard against duplicate webhook deliveries
+        var existingInbox = await db.IntegrationInboxEvents.FirstOrDefaultAsync(e => e.EventId == eventId);
+        if (existingInbox != null)
+        {
+            var prevJe = existingInbox.JournalEntryId.HasValue
+                ? await db.JournalEntries.AsNoTracking().FirstOrDefaultAsync(j => j.Id == existingInbox.JournalEntryId.Value)
+                : null;
+            var prevLine = await db.BankStatementLines.AsNoTracking().FirstOrDefaultAsync(b => b.RefNo == refNo);
+            return new BankAutoClearResult(
+                Matched: existingInbox.Status == "Processed" && existingInbox.JournalEntryId.HasValue,
+                IdempotentHit: true,
+                EventId: existingInbox.EventId,
+                RefNo: existingInbox.RefNo,
+                WebhookAmount: existingInbox.Amount,
+                ClearedAmount: existingInbox.JournalEntryId.HasValue ? existingInbox.Amount : 0m,
+                ExtractedInvoiceCode: null,
+                MatchedRuleCode: null,
+                MatchedRuleName: null,
+                InvoiceId: prevLine?.MatchedInvoiceId,
+                InvoiceNo: null,
+                PartnerName: prevLine?.CounterpartyName,
+                JournalEntryId: existingInbox.JournalEntryId,
+                EntryNo: prevJe?.EntryNo,
+                AllocationNo: null,
+                BankStatementLineId: prevLine?.Id,
+                Status: existingInbox.Status,
+                Message: $"Sự kiện webhook '{eventId}' đã được xử lý trước đó (Idempotent).");
+        }
+
+        var bank = await ResolveBankAccountAsync(req.BankAccountId, req.BankCode, req.AccountNumber);
+        var rules = await db.BankAutoClearingRules
+            .Where(r => r.IsActive)
+            .OrderBy(r => r.Priority).ThenBy(r => r.Id)
+            .ToListAsync();
+
+        var openArInvoices = (await db.ArApInvoices
+            .Where(i => i.InvoiceKind == "AR" && i.Status != "Draft" && i.Status != "Cancelled")
+            .ToListAsync())
+            .Where(i => i.RemainingAmount > 0)
+            .ToList();
+
+        BankAutoClearingRule? matchedRule = null;
+        string? extractedCode = null;
+        ArApInvoice? matchedInvoice = null;
+
+        foreach (var rule in rules)
+        {
+            if (rule.BankAccountId.HasValue && bank != null && rule.BankAccountId.Value != bank.Id)
+                continue;
+            if (!string.Equals(rule.BankCode, "ALL", StringComparison.OrdinalIgnoreCase) && bank != null &&
+                !string.Equals(rule.BankCode, bank.BankCode, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var code = TryExtractInvoiceCode(rule.RegexPattern, rule.MatchField, desc, refNo);
+            if (string.IsNullOrWhiteSpace(code)) continue;
+
+            extractedCode ??= code;
+            var inv = openArInvoices.FirstOrDefault(i => i.InvoiceNo.Equals(code, StringComparison.OrdinalIgnoreCase))
+                ?? openArInvoices.FirstOrDefault(i => code.Contains(i.InvoiceNo, StringComparison.OrdinalIgnoreCase) || i.InvoiceNo.Contains(code, StringComparison.OrdinalIgnoreCase));
+
+            if (inv != null)
+            {
+                matchedRule = rule;
+                extractedCode = inv.InvoiceNo;
+                matchedInvoice = inv;
+                break;
+            }
+        }
+
+        if (matchedInvoice == null || matchedRule == null)
+        {
+            var unmatchedLine = new BankStatementLine
+            {
+                BankAccountId = bank?.Id ?? 0,
+                BankAccountCode = bank?.Code ?? (req.BankCode ?? "VCB-VND"),
+                TxnDate = txnDate,
+                RefNo = refNo,
+                CounterpartyName = req.CounterpartyName?.Trim(),
+                Description = desc,
+                Inflow = req.Amount,
+                Outflow = 0m,
+                MatchStatus = "Unmatched"
+            };
+            db.BankStatementLines.Add(unmatchedLine);
+            db.IntegrationInboxEvents.Add(new IntegrationInboxEvent
+            {
+                EventId = eventId,
+                SourceApp = sourceApp,
+                EventType = "BANK_CREDIT_UNMATCHED",
+                RefNo = refNo,
+                Description = desc,
+                Amount = req.Amount,
+                Status = "Pending",
+                ReceivedAt = DateTime.Now
+            });
+            await AddAuditAsync("WEBHOOK_AUTO_CLEAR_UNMATCHED", "BankStatementLine", refNo, effectiveActor,
+                $"Chưa khớp được HĐ từ webhook {refNo} ({req.Amount:N0}đ). Mã trích xuất: {extractedCode ?? "không có"}");
+            await db.SaveChangesAsync();
+
+            return new BankAutoClearResult(
+                Matched: false,
+                IdempotentHit: false,
+                EventId: eventId,
+                RefNo: refNo,
+                WebhookAmount: req.Amount,
+                ClearedAmount: 0m,
+                ExtractedInvoiceCode: extractedCode,
+                MatchedRuleCode: null,
+                MatchedRuleName: null,
+                InvoiceId: null,
+                InvoiceNo: null,
+                PartnerName: req.CounterpartyName,
+                JournalEntryId: null,
+                EntryNo: null,
+                AllocationNo: null,
+                BankStatementLineId: unmatchedLine.Id,
+                Status: "Unmatched",
+                Message: extractedCode == null
+                    ? $"Không trích xuất được mã hóa đơn từ nội dung '{desc}'. Đã lưu sao kê Unmatched."
+                    : $"Đã trích xuất mã '{extractedCode}' nhưng không tìm thấy hóa đơn AR 131 còn dư nợ khớp.");
+        }
+
+        // Reconcile AR 131 & generate Phiếu thu (112 / 131)
+        var remain = matchedInvoice.RemainingAmount;
+        var clearAmount = Math.Min(req.Amount, remain);
+        var debitAcc = string.IsNullOrWhiteSpace(matchedRule.DebitAccountCode)
+            ? (bank?.GlAccountCode.StartsWith("11") == true ? bank.GlAccountCode : "112")
+            : matchedRule.DebitAccountCode.Trim();
+        var creditAcc = string.IsNullOrWhiteSpace(matchedRule.CreditAccountCode) ? "131" : matchedRule.CreditAccountCode.Trim();
+
+        var allocSeq = await db.PaymentAllocations.CountAsync() + 1;
+        var allocNo = $"PT-{txnDate:yyMM}-{allocSeq:D4}";
+        var noteText = $"Gạch nợ tự động VietQR [{matchedRule.RuleCode}] — {matchedInvoice.InvoiceNo} ({refNo})";
+
+        var je = new JournalEntry
+        {
+            Date = txnDate,
+            Description = $"Phiếu thu tự động {matchedInvoice.InvoiceNo} — {matchedInvoice.PartnerName}",
+            RefNo = refNo,
+            CreatedBy = effectiveActor,
+            EntryType = "Payment",
+            Status = matchedRule.AutoPost ? "Posted" : "Draft",
+            Lines =
+            [
+                new JournalLine
+                {
+                    AccountCode = debitAcc,
+                    Debit = clearAmount,
+                    BankAccountId = bank?.Id,
+                    Note = $"Thu tiền báo Có NH ({bank?.Code ?? matchedRule.BankCode}) — {refNo}"
+                },
+                new JournalLine
+                {
+                    AccountCode = creditAcc,
+                    Credit = clearAmount,
+                    PartnerId = matchedInvoice.PartnerId,
+                    Note = noteText
+                }
+            ]
+        };
+
+        int jeId;
+        if (matchedRule.AutoPost)
+        {
+            jeId = await acc.PostAsync(je);
+        }
+        else
+        {
+            var draft = await acc.CreateDraftAsync(je, submitForApproval: true);
+            jeId = draft.Id;
+        }
+
+        matchedInvoice.PaidAmount += clearAmount;
+        matchedInvoice.Status = matchedInvoice.PaidAmount >= matchedInvoice.TotalAmount ? "Paid" : "PartiallyPaid";
+
+        var allocation = new PaymentAllocation
+        {
+            AllocationNo = allocNo,
+            PaymentDate = txnDate,
+            InvoiceId = matchedInvoice.Id,
+            InvoiceNo = matchedInvoice.InvoiceNo,
+            PartnerId = matchedInvoice.PartnerId,
+            PaymentKind = "Receipt",
+            Amount = clearAmount,
+            PaymentMethod = "BankTransfer",
+            BankRef = refNo,
+            JournalEntryId = jeId,
+            Notes = noteText
+        };
+        db.PaymentAllocations.Add(allocation);
+
+        var bankLine = new BankStatementLine
+        {
+            BankAccountId = bank?.Id ?? 0,
+            BankAccountCode = bank?.Code ?? (req.BankCode ?? "VCB-VND"),
+            TxnDate = txnDate,
+            RefNo = refNo,
+            PartnerId = matchedInvoice.PartnerId,
+            CounterpartyName = string.IsNullOrWhiteSpace(req.CounterpartyName) ? matchedInvoice.PartnerName : req.CounterpartyName.Trim(),
+            Description = desc,
+            Inflow = req.Amount,
+            Outflow = 0m,
+            MatchStatus = "AutoMatched",
+            MatchedEntryId = jeId,
+            MatchedInvoiceId = matchedInvoice.Id
+        };
+        db.BankStatementLines.Add(bankLine);
+
+        matchedRule.MatchCount += 1;
+        matchedRule.LastMatchedAt = DateTime.Now;
+
+        // Sync ArDunningSchedule if one exists for this invoice
+        var linkedSchedules = await db.ArDunningSchedules
+            .Where(s => s.InvoiceId == matchedInvoice.Id || s.InvoiceNo == matchedInvoice.InvoiceNo)
+            .ToListAsync();
+        foreach (var sch in linkedSchedules)
+        {
+            sch.RemainingAmount = matchedInvoice.RemainingAmount;
+            if (matchedInvoice.RemainingAmount <= 0) sch.Status = "Paid";
+            sch.UpdatedAt = DateTime.Now;
+        }
+
+        db.IntegrationInboxEvents.Add(new IntegrationInboxEvent
+        {
+            EventId = eventId,
+            SourceApp = sourceApp,
+            EventType = "BANK_CREDIT_AUTO_CLEAR",
+            RefNo = refNo,
+            Description = noteText,
+            Amount = clearAmount,
+            Status = "Processed",
+            JournalEntryId = jeId,
+            ReceivedAt = DateTime.Now,
+            ProcessedAt = DateTime.Now
+        });
+
+        await AddAuditAsync("WEBHOOK_AUTO_CLEAR", "ArApInvoice", matchedInvoice.InvoiceNo, effectiveActor,
+            $"Khớp tự động {refNo} ({clearAmount:N0}đ) theo rule {matchedRule.RuleCode} -> {allocNo} / {je.EntryNo}");
+        await db.SaveChangesAsync();
+
+        return new BankAutoClearResult(
+            Matched: true,
+            IdempotentHit: false,
+            EventId: eventId,
+            RefNo: refNo,
+            WebhookAmount: req.Amount,
+            ClearedAmount: clearAmount,
+            ExtractedInvoiceCode: extractedCode,
+            MatchedRuleCode: matchedRule.RuleCode,
+            MatchedRuleName: matchedRule.RuleName,
+            InvoiceId: matchedInvoice.Id,
+            InvoiceNo: matchedInvoice.InvoiceNo,
+            PartnerName: matchedInvoice.PartnerName,
+            JournalEntryId: jeId,
+            EntryNo: je.EntryNo,
+            AllocationNo: allocNo,
+            BankStatementLineId: bankLine.Id,
+            Status: matchedInvoice.Status,
+            Message: $"Đã tự động gạch nợ {matchedInvoice.InvoiceNo} ({clearAmount:N0}đ) và sinh Phiếu thu {je.EntryNo} ({debitAcc}/{creditAcc}).");
+    }
+
+    private async Task<BankAccount?> ResolveBankAccountAsync(int? bankAccountId, string? bankCode, string? accountNumber)
+    {
+        var banks = await db.BankAccounts.AsNoTracking()
+            .Where(b => b.IsActive)
+            .OrderByDescending(b => b.IsDefault).ThenBy(b => b.Id)
+            .ToListAsync();
+        if (bankAccountId is > 0)
+            return banks.FirstOrDefault(b => b.Id == bankAccountId.Value);
+        if (!string.IsNullOrWhiteSpace(accountNumber))
+        {
+            var byAcc = banks.FirstOrDefault(b => b.AccountNumber.Equals(accountNumber.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (byAcc != null) return byAcc;
+        }
+        if (!string.IsNullOrWhiteSpace(bankCode))
+        {
+            var byCode = banks.FirstOrDefault(b =>
+                b.BankCode.Equals(bankCode.Trim(), StringComparison.OrdinalIgnoreCase)
+                || b.Code.Equals(bankCode.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (byCode != null) return byCode;
+        }
+        return banks.FirstOrDefault(b => b.AccountKind == "Bank" && b.IsDefault) ?? banks.FirstOrDefault(b => b.AccountKind == "Bank");
+    }
+
+    private static string? TryExtractInvoiceCode(string pattern, string matchField, string description, string refNo)
+    {
+        string? RunOn(string input)
+        {
+            if (string.IsNullOrWhiteSpace(input)) return null;
+            var m = Regex.Match(input, pattern, RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(200));
+            if (!m.Success) return null;
+            var val = m.Groups.Count > 1 && m.Groups[1].Success ? m.Groups[1].Value : m.Value;
+            return val.Trim().ToUpperInvariant();
+        }
+
+        if (matchField == "RefNo") return RunOn(refNo);
+        if (matchField == "Both") return RunOn(description) ?? RunOn(refNo);
+        return RunOn(description);
+    }
+
+    // ==================== 8. AR Aging Dunning Schedules & Dynamic VietQR Batch ====================
+
+    public async Task<ArDunningScheduleOverview> GetArDunningSchedulesAsync(string? bucket, string? status, string? search)
+    {
+        await SyncOpenArInvoicesToDunningSchedulesAsync();
+
+        var all = (await db.ArDunningSchedules.AsNoTracking().ToListAsync())
+            .OrderByDescending(s => s.DaysOverdue).ThenByDescending(s => s.RemainingAmount)
+            .ToList();
+
+        IEnumerable<ArDunningSchedule> q = all;
+        if (!string.IsNullOrWhiteSpace(bucket) && !bucket.Equals("all", StringComparison.OrdinalIgnoreCase))
+            q = q.Where(s => s.AgingBucket.Equals(bucket.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (!string.IsNullOrWhiteSpace(status) && !status.Equals("all", StringComparison.OrdinalIgnoreCase))
+            q = q.Where(s => s.Status.Equals(status.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim();
+            q = q.Where(s =>
+                s.InvoiceNo.Contains(term, StringComparison.OrdinalIgnoreCase)
+                || s.PartnerName.Contains(term, StringComparison.OrdinalIgnoreCase)
+                || s.PartnerCode.Contains(term, StringComparison.OrdinalIgnoreCase)
+                || s.ScheduleCode.Contains(term, StringComparison.OrdinalIgnoreCase));
+        }
+
+        var filtered = q.ToList();
+        var active = all.Where(s => s.Status != "Paid" && s.RemainingAmount > 0).ToList();
+        return new ArDunningScheduleOverview(
+            Items: filtered,
+            TotalCount: filtered.Count,
+            TotalRemaining: active.Sum(s => s.RemainingAmount),
+            OverdueRemaining: active.Where(s => s.DaysOverdue > 0).Sum(s => s.RemainingAmount),
+            Over30Count: active.Count(s => s.DaysOverdue > 30),
+            SentSchedulesCount: all.Count(s => s.SentCount > 0));
+    }
+
+    public async Task<ArDunningBatchResult> SendArDunningBatchAsync(ArDunningBatchReq req, string actor)
+    {
+        await SyncOpenArInvoicesToDunningSchedulesAsync(req.BankAccountId);
+
+        var bank = await ResolveBankAccountAsync(req.BankAccountId, null, null);
+        var bin = string.IsNullOrWhiteSpace(bank?.VietQrBin) ? "970436" : bank!.VietQrBin!;
+        var accNo = string.IsNullOrWhiteSpace(bank?.AccountNumber) ? "0011008899123" : bank!.AccountNumber;
+        var accName = string.IsNullOrWhiteSpace(bank?.AccountHolder) ? "CTY CP VINACORE ENTERPRISE" : bank!.AccountHolder;
+        var channel = string.IsNullOrWhiteSpace(req.Channel) ? "Email Brevo + Zalo ZNS" : req.Channel.Trim();
+        var effectiveActor = string.IsNullOrWhiteSpace(req.Actor) ? actor : req.Actor.Trim();
+
+        var allOpen = (await db.ArDunningSchedules
+            .Where(s => s.Status != "Paid")
+            .ToListAsync())
+            .Where(s => s.RemainingAmount > 0)
+            .OrderByDescending(s => s.DaysOverdue).ThenByDescending(s => s.RemainingAmount)
+            .ToList();
+
+        IEnumerable<ArDunningSchedule> targets = allOpen;
+        if (req.ScheduleIds is { Count: > 0 })
+        {
+            var idSet = req.ScheduleIds.ToHashSet();
+            targets = targets.Where(s => idSet.Contains(s.Id));
+        }
+        else if (req.InvoiceIds is { Count: > 0 })
+        {
+            var invSet = req.InvoiceIds.ToHashSet();
+            targets = targets.Where(s => s.InvoiceId.HasValue && invSet.Contains(s.InvoiceId.Value));
+        }
+        else
+        {
+            if (!string.IsNullOrWhiteSpace(req.AgingBucket) && !req.AgingBucket.Equals("all", StringComparison.OrdinalIgnoreCase))
+                targets = targets.Where(s => s.AgingBucket.Equals(req.AgingBucket.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (req.MinDaysOverdue is > 0)
+                targets = targets.Where(s => s.DaysOverdue >= req.MinDaysOverdue.Value);
+        }
+
+        var selected = targets.ToList();
+        if (selected.Count == 0)
+            throw new InvalidOperationException("Không có hóa đơn công nợ AR 131 quá hạn/chưa tất toán phù hợp để gửi nhắc nợ.");
+
+        var now = DateTime.Now;
+        var batchRef = $"DUNB-{now:yyMMddHHmmss}";
+        var resultItems = new List<ArDunningBatchItemResult>(selected.Count);
+
+        foreach (var sch in selected)
+        {
+            var nextLevel = sch.SentCount == 0 ? sch.StageLevel : Math.Min(4, sch.StageLevel + 1);
+            var stageLabel = StageLabelForLevel(nextLevel);
+            var addInfo = $"TT {sch.InvoiceNo} {sch.PartnerCode}".Trim();
+            var qrUrl = VietQrPayloadHelper.BuildVietQrImageUrl(bin, accNo, sch.RemainingAmount, addInfo, accName);
+            var qrPayload = VietQrPayloadHelper.BuildEmvCoPayload(bin, accNo, (long)Math.Round(sch.RemainingAmount, 0, MidpointRounding.AwayFromZero), sch.InvoiceNo, accName);
+
+            sch.StageLevel = nextLevel;
+            sch.EscalationStage = stageLabel;
+            sch.Channel = channel;
+            sch.BankBin = bin;
+            sch.BankAccountNo = accNo;
+            sch.BankAccountName = accName;
+            sch.VietQrUrl = qrUrl;
+            sch.VietQrPayload = qrPayload;
+            sch.Status = nextLevel >= 4 ? "Escalated" : "Sent";
+            sch.SentCount += 1;
+            sch.LastSentAt = now;
+            sch.NextRunDate = DateTime.Today.AddDays(nextLevel >= 4 ? 1 : 3);
+            sch.LastBatchRef = batchRef;
+            if (!string.IsNullOrWhiteSpace(req.Note)) sch.Notes = req.Note.Trim();
+            sch.UpdatedAt = now;
+
+            resultItems.Add(new ArDunningBatchItemResult(
+                sch.Id, sch.ScheduleCode, sch.InvoiceId, sch.InvoiceNo, sch.PartnerName,
+                sch.AgingBucket, sch.DaysOverdue, sch.RemainingAmount,
+                sch.StageLevel, sch.EscalationStage, sch.Channel,
+                sch.VietQrUrl, sch.VietQrPayload, sch.Status));
+        }
+
+        var totalAmt = selected.Sum(s => s.RemainingAmount);
+        await AddAuditAsync("SEND_AR_DUNNING_BATCH", "ArDunningSchedule", batchRef, effectiveActor,
+            $"Gửi lô nhắc nợ AR {batchRef}: {selected.Count} hóa đơn ({totalAmt:N0}đ) kèm VietQR qua {channel}");
+        await db.SaveChangesAsync();
+
+        return new ArDunningBatchResult(
+            BatchRef: batchRef,
+            SentCount: resultItems.Count,
+            TotalAmount: totalAmt,
+            Channel: channel,
+            SentAt: now,
+            Items: resultItems,
+            Message: $"Đã phát hành lô nhắc nợ {batchRef} cho {resultItems.Count} hóa đơn AR 131 ({totalAmt:N0}đ) kèm mã VietQR động qua {channel}.");
+    }
+
+    private async Task SyncOpenArInvoicesToDunningSchedulesAsync(int? bankAccountId = null)
+    {
+        var bank = await ResolveBankAccountAsync(bankAccountId, null, null);
+        var bin = string.IsNullOrWhiteSpace(bank?.VietQrBin) ? "970436" : bank!.VietQrBin!;
+        var accNo = string.IsNullOrWhiteSpace(bank?.AccountNumber) ? "0011008899123" : bank!.AccountNumber;
+        var accName = string.IsNullOrWhiteSpace(bank?.AccountHolder) ? "CTY CP VINACORE ENTERPRISE" : bank!.AccountHolder;
+
+        var invoices = await db.ArApInvoices.AsNoTracking()
+            .Where(i => i.InvoiceKind == "AR" && i.Status != "Draft" && i.Status != "Cancelled")
+            .ToListAsync();
+        var partners = await db.Partners.AsNoTracking().ToDictionaryAsync(p => p.Id);
+        var existing = await db.ArDunningSchedules.ToListAsync();
+        var byInvoiceId = existing.Where(s => s.InvoiceId.HasValue).ToDictionary(s => s.InvoiceId!.Value);
+        var byInvoiceNo = existing.ToDictionary(s => s.InvoiceNo, StringComparer.OrdinalIgnoreCase);
+
+        var today = DateTime.Today;
+        var changed = false;
+        var seq = existing.Count + 1;
+
+        foreach (var inv in invoices)
+        {
+            var remain = inv.RemainingAmount;
+            var days = Math.Max(0, (today - inv.DueDate.Date).Days);
+            var bucket = ComputeAgingBucketVi(days);
+            partners.TryGetValue(inv.PartnerId, out var partner);
+
+            if (!byInvoiceId.TryGetValue(inv.Id, out var sch))
+                byInvoiceNo.TryGetValue(inv.InvoiceNo, out sch);
+
+            if (sch == null)
+            {
+                if (remain <= 0) continue;
+                var level = days > 60 ? 4 : days > 30 ? 3 : days > 0 ? 2 : 1;
+                var addInfo = $"TT {inv.InvoiceNo} {inv.PartnerCode}".Trim();
+                sch = new ArDunningSchedule
+                {
+                    ScheduleCode = $"DUN-{today:yyMM}-{seq:D4}",
+                    InvoiceId = inv.Id,
+                    InvoiceNo = inv.InvoiceNo,
+                    PartnerId = inv.PartnerId,
+                    PartnerCode = inv.PartnerCode,
+                    PartnerName = inv.PartnerName,
+                    ContactEmail = partner?.Email ?? "ketoan@doitac.vn",
+                    ContactPhone = partner?.Phone ?? "0909112233",
+                    DueDate = inv.DueDate,
+                    DaysOverdue = days,
+                    AgingBucket = bucket,
+                    StageLevel = level,
+                    EscalationStage = StageLabelForLevel(level),
+                    Channel = "Email Brevo + Zalo ZNS",
+                    RemainingAmount = remain,
+                    BankBin = bin,
+                    BankAccountNo = accNo,
+                    BankAccountName = accName,
+                    VietQrUrl = VietQrPayloadHelper.BuildVietQrImageUrl(bin, accNo, remain, addInfo, accName),
+                    VietQrPayload = VietQrPayloadHelper.BuildEmvCoPayload(bin, accNo, (long)Math.Round(remain, 0, MidpointRounding.AwayFromZero), inv.InvoiceNo, accName),
+                    Status = "Pending",
+                    NextRunDate = today.AddDays(days > 30 ? 1 : 3),
+                    Notes = inv.Notes
+                };
+                db.ArDunningSchedules.Add(sch);
+                byInvoiceNo[inv.InvoiceNo] = sch;
+                seq++;
+                changed = true;
+            }
+            else
+            {
+                if (sch.RemainingAmount != remain || sch.DaysOverdue != days || sch.AgingBucket != bucket || (remain <= 0 && sch.Status != "Paid"))
+                {
+                    sch.InvoiceId ??= inv.Id;
+                    sch.RemainingAmount = remain;
+                    sch.DaysOverdue = days;
+                    sch.AgingBucket = bucket;
+                    if (remain <= 0)
+                    {
+                        sch.Status = "Paid";
+                    }
+                    else
+                    {
+                        var addInfo = $"TT {inv.InvoiceNo} {inv.PartnerCode}".Trim();
+                        sch.VietQrUrl = VietQrPayloadHelper.BuildVietQrImageUrl(sch.BankBin, sch.BankAccountNo, remain, addInfo, sch.BankAccountName);
+                        sch.VietQrPayload = VietQrPayloadHelper.BuildEmvCoPayload(sch.BankBin, sch.BankAccountNo, (long)Math.Round(remain, 0, MidpointRounding.AwayFromZero), inv.InvoiceNo, sch.BankAccountName);
+                    }
+                    sch.UpdatedAt = DateTime.Now;
+                    changed = true;
+                }
+            }
+        }
+
+        if (changed) await db.SaveChangesAsync();
+    }
+
+    private static string ComputeAgingBucketVi(int days) => days <= 0 ? "Trong hạn"
+        : days <= 30 ? "1-30 ngày"
+        : days <= 60 ? "31-60 ngày"
+        : days <= 90 ? "61-90 ngày"
+        : ">90 ngày";
+
+    private static string StageLabelForLevel(int level) => level switch
+    {
+        <= 1 => "Nhắc nhẹ trước hạn",
+        2 => "Nhắc lần 1 + VietQR",
+        3 => "Cảnh báo quá hạn lần 2",
+        _ => "Chuyển thu hồi công nợ"
+    };
+}
+
+public static class VietQrPayloadHelper
+{
+    public static string BuildVietQrImageUrl(string bankBin, string accountNo, decimal amount, string addInfo, string accountName)
+    {
+        var bin = string.IsNullOrWhiteSpace(bankBin) ? "970436" : bankBin.Trim();
+        var acc = string.IsNullOrWhiteSpace(accountNo) ? "0011008899123" : accountNo.Trim();
+        var amt = Math.Max(0, (long)Math.Round(amount, 0, MidpointRounding.AwayFromZero));
+        var infoEsc = Uri.EscapeDataString(addInfo.Trim());
+        var nameEsc = Uri.EscapeDataString(string.IsNullOrWhiteSpace(accountName) ? "CTY CP VINACORE ENTERPRISE" : accountName.Trim());
+        return $"https://img.vietqr.io/image/{bin}-{acc}-compact2.png?amount={amt}&addInfo={infoEsc}&accountName={nameEsc}";
+    }
+
+    public static string BuildEmvCoPayload(string bankBin, string accountNumber, long amountVnd, string txnRef, string? merchantName = null)
+    {
+        var bin = string.IsNullOrWhiteSpace(bankBin) ? "970436" : bankBin.Trim();
+        var acct = string.IsNullOrWhiteSpace(accountNumber) ? "0011008899123" : accountNumber.Trim();
+        var bankInfo = Tlv("00", bin) + Tlv("01", acct);
+        var tag38 = Tlv("00", "A000000727") + Tlv("01", bankInfo) + Tlv("02", "QRIBFTTA");
+        var cleanRef = new string((txnRef ?? "").Where(c => char.IsLetterOrDigit(c) || c == '-' || c == '_').ToArray());
+        if (cleanRef.Length > 25) cleanRef = cleanRef[..25];
+        var tag62 = Tlv("08", cleanRef);
+
+        var sb = new StringBuilder();
+        sb.Append(Tlv("00", "01"));
+        sb.Append(Tlv("01", "12"));
+        sb.Append(Tlv("38", tag38));
+        sb.Append(Tlv("53", "704"));
+        if (amountVnd > 0) sb.Append(Tlv("54", amountVnd.ToString()));
+        sb.Append(Tlv("58", "VN"));
+        if (!string.IsNullOrWhiteSpace(merchantName))
+        {
+            var mName = merchantName.Trim();
+            if (mName.Length > 25) mName = mName[..25];
+            sb.Append(Tlv("59", mName));
+        }
+        sb.Append(Tlv("62", tag62));
+        sb.Append("6304");
+        sb.Append(ComputeCrc16Ccitt(sb.ToString()));
+        return sb.ToString();
+    }
+
+    private static string Tlv(string tag, string value) => $"{tag}{value.Length:D2}{value}";
+
+    public static string ComputeCrc16Ccitt(string input)
+    {
+        ushort crc = 0xFFFF;
+        foreach (var b in Encoding.UTF8.GetBytes(input))
+        {
+            crc ^= (ushort)(b << 8);
+            for (var i = 0; i < 8; i++)
+                crc = (crc & 0x8000) != 0 ? (ushort)((crc << 1) ^ 0x1021) : (ushort)(crc << 1);
+        }
+        return crc.ToString("X4");
     }
 }
 

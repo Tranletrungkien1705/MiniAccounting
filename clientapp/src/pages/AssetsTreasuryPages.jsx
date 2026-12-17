@@ -251,10 +251,13 @@ export function FixedAssetsPage({ onDownload }) {
 }
 
 export function TreasuryBankPage({ onDownload }) {
-  const [tab, setTab] = useState('book') // book | feed | accounts
+  const [tab, setTab] = useState('book') // book | feed | rules | accounts
   const [banks, setBanks] = useState({ items: [], total: 0, page: 1, pageSize: 15 })
   const [selectedBankId, setSelectedBankId] = useState('')
   const [book, setBook] = useState(null)
+  const [rules, setRules] = useState({ items: [], total: 0, page: 1, pageSize: 15 })
+  const [rulePage, setRulePage] = useState(1)
+  const [rulePageSize, setRulePageSize] = useState(15)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(15)
   const [feedPage, setFeedPage] = useState(1)
@@ -262,6 +265,10 @@ export function TreasuryBankPage({ onDownload }) {
   const [showImport, setShowImport] = useState(false)
   const [csvText, setCsvText] = useState('VCB-NEW-01;KH-SHOPEE;Thanh toan HD-SP-2026-002;17600000;0\nVCB-FEE-01;VCB;Phi quan ly tai khoan thang 12;0;55000')
   const [bankModal, setBankModal] = useState(null)
+  const [ruleModal, setRuleModal] = useState(null)
+  const [webhookModal, setWebhookModal] = useState(null)
+  const [webhookResult, setWebhookResult] = useState(null)
+  const [webhookBusy, setWebhookBusy] = useState(false)
   const [msg, setMsg] = useState(null)
 
   const loadBanks = () => api.bankAccounts({ page: 1, pageSize: 50 }).then(r => {
@@ -269,9 +276,11 @@ export function TreasuryBankPage({ onDownload }) {
     if (!selectedBankId && r.data?.items?.length > 0) setSelectedBankId(String(r.data.items[1]?.id || r.data.items[0].id))
   })
   const loadBook = () => api.cashBankBook({ bankAccountId: selectedBankId || undefined }).then(r => setBook(r.data))
+  const loadRules = () => api.bankClearingRules({ page: rulePage, pageSize: rulePageSize }).then(r => setRules(r.data)).catch(e => setMsg({ ok: false, text: e.message }))
 
-  useEffect(() => { loadBanks() }, [])
+  useEffect(() => { loadBanks(); loadRules() }, [])
   useEffect(() => { if (selectedBankId) loadBook() }, [selectedBankId])
+  useEffect(() => { loadRules() }, [rulePage, rulePageSize])
 
   const importFeed = async () => {
     try {
@@ -281,7 +290,7 @@ export function TreasuryBankPage({ onDownload }) {
       })
       const r = await api.importBankFeed({ bankAccountId: Number(selectedBankId || book?.account?.id || 1), rows, actor: 'cashier' })
       setShowImport(false)
-      setMsg({ ok: true, text: `Đã import ${r.data.added} dòng sao kê (Auto-Match: ${r.data.autoMatched}, Trùng bỏ qua: ${r.data.skippedDuplicates}).` })
+      setMsg({ ok: true, text: `Đã nạp ${r.data.added} dòng sao kê (Khớp tự động: ${r.data.autoMatched}, Trùng bỏ qua: ${r.data.skippedDuplicates}).` })
       loadBook()
     } catch (e) { setMsg({ ok: false, text: e.message }) }
   }
@@ -303,6 +312,54 @@ export function TreasuryBankPage({ onDownload }) {
     } catch (e) { setMsg({ ok: false, text: e.message }) }
   }
 
+  const saveRule = async () => {
+    try {
+      const payload = {
+        ...ruleModal,
+        bankAccountId: ruleModal.bankAccountId ? Number(ruleModal.bankAccountId) : null,
+        amountToleranceVnd: Number(ruleModal.amountToleranceVnd) || 0,
+        priority: Number(ruleModal.priority) || 1
+      }
+      await api.saveBankClearingRule(payload)
+      setRuleModal(null)
+      setMsg({ ok: true, text: 'Đã lưu quy tắc gạch nợ tự động VietQR.' })
+      loadRules()
+    } catch (e) { setMsg({ ok: false, text: e.message }) }
+  }
+
+  const deleteRule = async (r) => {
+    try {
+      await api.deleteBankClearingRule(r.id)
+      setMsg({ ok: true, text: `Đã xóa quy tắc ${r.ruleCode}.` })
+      loadRules()
+    } catch (e) { setMsg({ ok: false, text: e.message }) }
+  }
+
+  const triggerBankWebhook = async () => {
+    if (!webhookModal) return
+    setWebhookBusy(true)
+    try {
+      const r = await api.bankCreditAutoClear({
+        eventId: webhookModal.eventId || undefined,
+        bankAccountId: webhookModal.bankAccountId ? Number(webhookModal.bankAccountId) : undefined,
+        bankCode: webhookModal.bankCode || undefined,
+        refNo: webhookModal.refNo || undefined,
+        amount: Number(webhookModal.amount) || 0,
+        description: webhookModal.description || '',
+        counterpartyName: webhookModal.counterpartyName || undefined,
+        sourceApp: 'VietQR-Webhook'
+      })
+      setWebhookResult(r.data)
+      setMsg({ ok: !!r.data?.matched, text: r.data?.message || 'Đã xử lý webhook báo Có ngân hàng.' })
+      loadBook()
+      loadRules()
+    } catch (e) {
+      setMsg({ ok: false, text: e.message })
+    } finally {
+      setWebhookBusy(false)
+    }
+  }
+
   const bookPaged = paginateClient(book?.bookLines || [], page, pageSize)
   const feedPaged = paginateClient(book?.bankFeedLines || [], feedPage, feedPageSize)
 
@@ -318,6 +375,17 @@ export function TreasuryBankPage({ onDownload }) {
         'sao-ke-bank-feed-112'
       )
     }
+    if (tab === 'rules') {
+      return api.exportCurrentTable(
+        kind,
+        'Quy tắc Gạch nợ Tự động VietQR (112/131)',
+        ['Mã quy tắc', 'Tên quy tắc', 'Ngân hàng', 'Biểu thức Regex', 'TK Nợ / Có', 'Dung sai (đ)', 'Đã khớp', 'Trạng thái'],
+        (rules.items || []).map(r => [
+          r.ruleCode, r.ruleName, r.bankCode, r.regexPattern, `${r.debitAccountCode}/${r.creditAccountCode}`, Number(r.amountToleranceVnd || 0), r.matchCount, r.isActive ? 'Đang bật' : 'Tạm tắt'
+        ]),
+        'quy-tac-gach-no-vietqr'
+      )
+    }
     return api.exportCurrentTable(
       kind,
       'Danh mục Quỹ Tiền mặt & Tài khoản Ngân hàng',
@@ -328,10 +396,10 @@ export function TreasuryBankPage({ onDownload }) {
   }
 
   useVinaPageExport({
-    title: tab === 'feed' ? 'Sao kê Ngân hàng Bank Feed (112)' : tab === 'accounts' ? 'Danh mục Quỹ & Tài khoản Ngân hàng' : 'Sổ Quỹ S07 & Sổ Tiền gửi NH S08',
+    title: tab === 'feed' ? 'Sao kê Ngân hàng Bank Feed (112)' : tab === 'rules' ? 'Quy tắc Gạch nợ Tự động VietQR' : tab === 'accounts' ? 'Danh mục Quỹ & Tài khoản Ngân hàng' : 'Sổ Quỹ S07 & Sổ Tiền gửi NH S08',
     onExportExcel: () => (tab === 'book' ? api.exportCashBankXlsx({ bankAccountId: selectedBankId }) : exportTreasuryTab('xlsx')),
     onExportPdf: () => (tab === 'book' ? api.exportCashBankPdf({ bankAccountId: selectedBankId }) : exportTreasuryTab('pdf'))
-  }, [tab, selectedBankId, book, banks.items])
+  }, [tab, selectedBankId, book, banks.items, rules.items])
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -347,11 +415,29 @@ export function TreasuryBankPage({ onDownload }) {
       <div className="card">
         <div className="card-header">
           <div>
-            <h2 className="card-title">Sổ Quỹ Tiền mặt (S07), Sổ Tiền gửi NH (S08) &amp; Đối chiếu Bank Feed 112</h2>
-            <div className="muted">Quản lý từng quỹ/tài khoản ngân hàng (VCB/TCB/USD), nạp sao kê CSV và khớp tự động vào sổ cái</div>
+            <h2 className="card-title">Sổ Quỹ Tiền mặt (S07), Sổ Tiền gửi NH (S08) &amp; Gạch nợ Tự động VietQR</h2>
+            <div className="muted">Quản lý từng quỹ/tài khoản ngân hàng, cấu hình quy tắc Regex tự động trích mã hóa đơn từ webhook báo Có VietQR và hạch toán Phiếu thu 112/131</div>
           </div>
           <div className="row">
-            <button type="button" className="btn ghost sm" onClick={() => setShowImport(true)}>+ Nạp Bank Feed</button>
+            <button
+              type="button"
+              className="btn success sm"
+              onClick={() => {
+                setWebhookResult(null)
+                setWebhookModal({
+                  eventId: `VQR-${Date.now()}`,
+                  bankAccountId: selectedBankId || '',
+                  bankCode: 'VCB',
+                  refNo: `VCB-VQR-${String(Date.now()).slice(-6)}`,
+                  amount: 17600000,
+                  counterpartyName: 'Công ty TNHH Shopee Việt Nam',
+                  description: 'TT CONG NO HD-SP-2026-002 KH-SHOPEE'
+                })
+              }}
+            >
+              + Webhook Báo Có VietQR
+            </button>
+            <button type="button" className="btn ghost sm" onClick={() => setShowImport(true)}>+ Nạp Sao kê CSV</button>
             <button type="button" className="btn sm" onClick={() => setBankModal({ code: '', accountKind: 'Bank', bankCode: 'MB', bankName: '', accountNumber: '', accountHolder: '', currencyCode: 'VND', glAccountCode: '112', openingBalance: 0, isActive: true })}><Icon.Plus /> Thêm Quỹ/TK NH</button>
           </div>
         </div>
@@ -367,7 +453,8 @@ export function TreasuryBankPage({ onDownload }) {
           </div>
           <div className="tabs" style={{ marginBottom: 0 }}>
             <button type="button" className={`tab-btn ${tab === 'book' ? 'active' : ''}`} onClick={() => setTab('book')}>Sổ Quỹ / TGNH S07-S08 ({book?.bookLines?.length || 0})</button>
-            <button type="button" className={`tab-btn ${tab === 'feed' ? 'active' : ''}`} onClick={() => setTab('feed')}>Sao kê Bank Feed ({book?.bankFeedLines?.length || 0})</button>
+            <button type="button" className={`tab-btn ${tab === 'feed' ? 'active' : ''}`} onClick={() => setTab('feed')}>Sao kê Ngân hàng ({book?.bankFeedLines?.length || 0})</button>
+            <button type="button" className={`tab-btn ${tab === 'rules' ? 'active' : ''}`} onClick={() => setTab('rules')}>Quy tắc Gạch nợ Regex ({rules.total})</button>
             <button type="button" className={`tab-btn ${tab === 'accounts' ? 'active' : ''}`} onClick={() => setTab('accounts')}>Danh mục Quỹ &amp; NH ({banks.total})</button>
           </div>
         </div>
@@ -404,17 +491,24 @@ export function TreasuryBankPage({ onDownload }) {
           <>
             <div className="table-wrap">
               <table>
-                <thead><tr><th>Ngày GD</th><th>Mã giao dịch</th><th>Tài khoản</th><th>Nội dung sao kê</th><th className="right">Ghi Có (Thu)</th><th className="right">Ghi Nợ (Chi)</th><th>Trạng thái</th><th className="right">Thao tác</th></tr></thead>
+                <thead><tr><th>Ngày GD</th><th>Mã giao dịch</th><th>Ngân hàng / Đối tác</th><th>Nội dung sao kê</th><th className="right">Ghi Có (Thu)</th><th className="right">Ghi Nợ (Chi)</th><th>Trạng thái</th><th className="right">Thao tác</th></tr></thead>
                 <tbody>
                   {feedPaged.slice.map(f => (
                     <tr key={f.id}>
                       <td>{fmtDate(f.txnDate)}</td>
                       <td className="mono" style={{ fontWeight: 700 }}>{f.refNo}</td>
-                      <td className="mono">{f.bankAccountCode}</td>
-                      <td><div style={{ fontWeight: 500 }}>{f.description}</div>{f.counterpartyName && <div className="muted" style={{ fontSize: 11 }}>{f.counterpartyName}</div>}</td>
+                      <td>
+                        <div className="mono" style={{ fontWeight: 600 }}>{f.bankAccountCode}</div>
+                        {f.counterpartyName && <div className="muted" style={{ fontSize: 11 }}>{f.counterpartyName}</div>}
+                      </td>
+                      <td><div style={{ fontWeight: 500 }}>{f.description}</div></td>
                       <td className="right tnum" style={{ color: 'var(--ok)' }}>{f.inflow > 0 ? fmtMoney(f.inflow) : '—'}</td>
                       <td className="right tnum" style={{ color: 'var(--err)' }}>{f.outflow > 0 ? fmtMoney(f.outflow) : '—'}</td>
-                      <td><span className={`badge ${f.matchStatus === 'Unmatched' ? 'warning' : 'success'}`}>{f.matchStatus}</span></td>
+                      <td>
+                        <span className={`badge ${f.matchStatus === 'Unmatched' ? 'warning' : 'success'}`}>
+                          {f.matchStatus === 'AutoMatched' ? 'Đã khớp tự động' : f.matchStatus === 'ManualMatched' ? 'Đã khớp thủ công' : 'Chưa khớp'}
+                        </span>
+                      </td>
                       <td className="right">
                         {f.matchStatus === 'Unmatched' && <button type="button" className="btn xs" onClick={() => matchLine(f)}>Khớp &amp; Ghi sổ</button>}
                       </td>
@@ -424,6 +518,65 @@ export function TreasuryBankPage({ onDownload }) {
               </table>
             </div>
             <PaginationBar page={feedPaged.safePage} pageSize={feedPageSize} total={feedPaged.total} onPage={setFeedPage} onPageSize={s => { setFeedPageSize(s); setFeedPage(1) }} />
+          </>
+        )}
+
+        {tab === 'rules' && (
+          <>
+            <div className="row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
+              <div className="muted">Độ ưu tiên tăng dần (1 chạy trước). Khi webhook VietQR gửi vào <code>/api/v1/webhooks/bank-credit-auto-clear</code>, hệ thống trích mã hóa đơn bằng Regex, gạch nợ AR 131 và tự động sinh Phiếu thu 112/131.</div>
+              <button
+                type="button"
+                className="btn sm"
+                onClick={() => setRuleModal({
+                  ruleCode: '', ruleName: '', bankAccountId: '', bankCode: 'ALL',
+                  regexPattern: '(HD-[A-Z0-9]+-\\d{4}-\\d{2,5}|HD-\\d{4}-\\d{2,5})',
+                  matchField: 'Description', debitAccountCode: '112', creditAccountCode: '131',
+                  amountToleranceVnd: 2000, priority: (rules.total || 0) + 1, autoPost: true, isActive: true, notes: ''
+                })}
+              >
+                <Icon.Plus /> Thêm Quy tắc Regex
+              </button>
+            </div>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Ưu tiên</th><th>Mã quy tắc</th><th>Tên quy tắc gạch nợ</th><th>Ngân hàng</th>
+                    <th>Biểu thức Regex trích mã HĐ</th><th>TK Nợ / Có</th><th className="right">Dung sai</th>
+                    <th className="center">Đã khớp</th><th>Trạng thái</th><th className="right">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(rules.items || []).map(r => (
+                    <tr key={r.id}>
+                      <td className="center"><span className="badge secondary">#{r.priority}</span></td>
+                      <td className="mono" style={{ fontWeight: 700, color: 'var(--brand)' }}>{r.ruleCode}</td>
+                      <td>
+                        <div style={{ fontWeight: 600 }}>{r.ruleName}</div>
+                        <div className="muted" style={{ fontSize: 11 }}>Trường quét: {r.matchField === 'Both' ? 'Nội dung & Mã GD' : r.matchField === 'RefNo' ? 'Mã giao dịch' : 'Nội dung CK'}</div>
+                      </td>
+                      <td><span className="badge info">{r.bankCode}</span></td>
+                      <td className="mono" style={{ fontSize: 11.5, maxWidth: 240, wordBreak: 'break-all' }}>{r.regexPattern}</td>
+                      <td className="mono" style={{ fontWeight: 600 }}>{r.debitAccountCode} / {r.creditAccountCode}</td>
+                      <td className="right tnum">{fmtMoney(r.amountToleranceVnd)}</td>
+                      <td className="center tnum"><b>{r.matchCount}</b></td>
+                      <td>
+                        <span className={`badge ${r.isActive ? 'success' : 'secondary'}`}>{r.isActive ? (r.autoPost ? 'Tự ghi sổ' : 'Lập nháp') : 'Tạm tắt'}</span>
+                      </td>
+                      <td className="right">
+                        <div className="row" style={{ justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
+                          <button type="button" className="btn ghost xs" onClick={() => setRuleModal({ ...r, bankAccountId: r.bankAccountId || '' })}>Sửa</button>
+                          <button type="button" className="btn danger xs" onClick={() => deleteRule(r)}>Xóa</button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                  {(rules.items || []).length === 0 && <tr><td colSpan={10} className="muted center" style={{ padding: 20 }}>Chưa có quy tắc gạch nợ tự động.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+            <PaginationBar page={rules.page} pageSize={rulePageSize} total={rules.total} onPage={setRulePage} onPageSize={s => { setRulePageSize(s); setRulePage(1) }} />
           </>
         )}
 
@@ -451,14 +604,95 @@ export function TreasuryBankPage({ onDownload }) {
       </div>
 
       {showImport && (
-        <Modal title="Nạp Sao kê Ngân hàng (Bank Feed CSV)" onClose={() => setShowImport(false)} wide>
+        <Modal title="Nạp Sao kê Ngân hàng (CSV)" onClose={() => setShowImport(false)} wide>
           <div style={{ marginBottom: 10 }}>
-            <label>Định dạng mỗi dòng: <code>RefNo;Counterparty;Description;Inflow;Outflow</code></label>
+            <label>Định dạng mỗi dòng: <code>MaGD;DoiTac;NoiDung;ThuCo;ChiNo</code></label>
             <textarea rows={5} value={csvText} onChange={e => setCsvText(e.target.value)} className="mono" style={{ fontSize: 12 }} />
           </div>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
             <button type="button" className="btn gray sm" onClick={() => setShowImport(false)}>Hủy</button>
-            <button type="button" className="btn sm" onClick={importFeed}>Import &amp; Auto-Match</button>
+            <button type="button" className="btn sm" onClick={importFeed}>Nạp &amp; Khớp tự động</button>
+          </div>
+        </Modal>
+      )}
+
+      {ruleModal && (
+        <Modal title={ruleModal.id ? `Sửa Quy tắc Gạch nợ ${ruleModal.ruleCode}` : 'Thêm Quy tắc Gạch nợ Tự động VietQR'} onClose={() => setRuleModal(null)} wide>
+          <div className="row" style={{ marginBottom: 10 }}>
+            <div style={{ flex: 1 }}><label>Mã quy tắc *</label><input value={ruleModal.ruleCode} onChange={e => setRuleModal({ ...ruleModal, ruleCode: e.target.value })} placeholder="ACR-VIETQR-01" /></div>
+            <div style={{ flex: 2 }}><label>Tên quy tắc *</label><input value={ruleModal.ruleName} onChange={e => setRuleModal({ ...ruleModal, ruleName: e.target.value })} placeholder="Gạch nợ tự động theo mã hóa đơn AR" /></div>
+            <div style={{ flex: 1 }}><label>Mã ngân hàng</label><input value={ruleModal.bankCode} onChange={e => setRuleModal({ ...ruleModal, bankCode: e.target.value })} placeholder="ALL hoặc VCB" /></div>
+          </div>
+          <div style={{ marginBottom: 10 }}>
+            <label>Biểu thức Regex trích mã hóa đơn (nhóm 1) *</label>
+            <input className="mono" value={ruleModal.regexPattern} onChange={e => setRuleModal({ ...ruleModal, regexPattern: e.target.value })} />
+          </div>
+          <div className="row" style={{ marginBottom: 10 }}>
+            <div style={{ flex: 1 }}>
+              <label>Trường quét Regex</label>
+              <select value={ruleModal.matchField} onChange={e => setRuleModal({ ...ruleModal, matchField: e.target.value })}>
+                <option value="Description">Nội dung chuyển khoản</option>
+                <option value="RefNo">Mã giao dịch (RefNo)</option>
+                <option value="Both">Cả nội dung &amp; Mã GD</option>
+              </select>
+            </div>
+            <div style={{ flex: 1 }}><label>TK Nợ (Tiền)</label><input value={ruleModal.debitAccountCode} onChange={e => setRuleModal({ ...ruleModal, debitAccountCode: e.target.value })} /></div>
+            <div style={{ flex: 1 }}><label>TK Có (Công nợ)</label><input value={ruleModal.creditAccountCode} onChange={e => setRuleModal({ ...ruleModal, creditAccountCode: e.target.value })} /></div>
+            <div style={{ flex: 1 }}><label>Dung sai (VNĐ)</label><input type="number" value={ruleModal.amountToleranceVnd} onChange={e => setRuleModal({ ...ruleModal, amountToleranceVnd: e.target.value })} /></div>
+            <div style={{ flex: 0.7 }}><label>Ưu tiên</label><input type="number" value={ruleModal.priority} onChange={e => setRuleModal({ ...ruleModal, priority: e.target.value })} /></div>
+          </div>
+          <div className="row" style={{ marginBottom: 12 }}>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginBottom: 0 }}>
+              <input type="checkbox" style={{ width: 15, height: 15 }} checked={!!ruleModal.autoPost} onChange={e => setRuleModal({ ...ruleModal, autoPost: e.target.checked })} /> Tự động ghi sổ Phiếu thu (Posted)
+            </label>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginBottom: 0 }}>
+              <input type="checkbox" style={{ width: 15, height: 15 }} checked={!!ruleModal.isActive} onChange={e => setRuleModal({ ...ruleModal, isActive: e.target.checked })} /> Kích hoạt quy tắc
+            </label>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <button type="button" className="btn gray sm" onClick={() => setRuleModal(null)}>Hủy</button>
+            <button type="button" className="btn sm" onClick={saveRule}>Lưu Quy tắc</button>
+          </div>
+        </Modal>
+      )}
+
+      {webhookModal && (
+        <Modal title="Tiếp nhận Webhook Báo Có VietQR / Ngân hàng (Auto-Clear 112/131)" onClose={() => setWebhookModal(null)} wide>
+          <div className="row" style={{ marginBottom: 10 }}>
+            <div style={{ flex: 1 }}><label>Mã sự kiện (EventId)</label><input className="mono" value={webhookModal.eventId} onChange={e => setWebhookModal({ ...webhookModal, eventId: e.target.value })} /></div>
+            <div style={{ flex: 1 }}><label>Mã giao dịch NH (RefNo)</label><input className="mono" value={webhookModal.refNo} onChange={e => setWebhookModal({ ...webhookModal, refNo: e.target.value })} /></div>
+            <div style={{ flex: 1 }}>
+              <label>Tài khoản NH nhận</label>
+              <select value={webhookModal.bankAccountId} onChange={e => setWebhookModal({ ...webhookModal, bankAccountId: e.target.value })}>
+                <option value="">— Tự chọn TK mặc định —</option>
+                {(banks.items || []).filter(b => b.accountKind === 'Bank').map(b => (
+                  <option key={b.id} value={b.id}>{b.code} ({b.accountNumber})</option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div className="row" style={{ marginBottom: 10 }}>
+            <div style={{ flex: 1 }}><label>Số tiền báo Có (VNĐ) *</label><input type="number" value={webhookModal.amount} onChange={e => setWebhookModal({ ...webhookModal, amount: e.target.value })} /></div>
+            <div style={{ flex: 1.5 }}><label>Đối tác chuyển khoản</label><input value={webhookModal.counterpartyName} onChange={e => setWebhookModal({ ...webhookModal, counterpartyName: e.target.value })} /></div>
+          </div>
+          <div style={{ marginBottom: 12 }}>
+            <label>Nội dung chuyển khoản (chứa mã hóa đơn để Regex trích xuất)</label>
+            <input value={webhookModal.description} onChange={e => setWebhookModal({ ...webhookModal, description: e.target.value })} placeholder="VD: TT CONG NO HD-SP-2026-002" />
+          </div>
+          {webhookResult && (
+            <div className="dl" style={{ marginBottom: 12 }}>
+              <div className="dl-item"><span className="k">Trạng thái khớp</span><span className="v">{webhookResult.matched ? 'Đã gạch nợ AR 131' : 'Chưa khớp (Unmatched)'}</span></div>
+              <div className="dl-item"><span className="k">Mã HĐ trích xuất</span><span className="v mono">{webhookResult.extractedInvoiceCode || '—'}</span></div>
+              <div className="dl-item"><span className="k">Quy tắc áp dụng</span><span className="v mono">{webhookResult.matchedRuleCode || '—'}</span></div>
+              <div className="dl-item"><span className="k">Phiếu thu sinh tự động</span><span className="v mono">{webhookResult.entryNo || '—'} ({webhookResult.allocationNo || '—'})</span></div>
+              <div className="dl-item"><span className="k">Số tiền đã gạch nợ</span><span className="v tnum">{fmtMoney(webhookResult.clearedAmount)}</span></div>
+            </div>
+          )}
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <button type="button" className="btn gray sm" onClick={() => setWebhookModal(null)}>Đóng</button>
+            <button type="button" className="btn success sm" disabled={webhookBusy} onClick={triggerBankWebhook}>
+              {webhookBusy ? 'Đang xử lý...' : 'Chạy Webhook Gạch nợ 112/131'}
+            </button>
           </div>
         </Modal>
       )}
