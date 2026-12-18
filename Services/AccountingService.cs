@@ -234,15 +234,26 @@ public interface IAccountingService
     Task<List<AuditLog>> GetAuditLogsAsync(int take = 50);
 }
 
-public class AccountingService(AppDbContext db) : IAccountingService
+public class AccountingService : IAccountingService
 {
+    private readonly AppDbContext db;
+    private readonly ITenantContext tenant;
+
+    [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
+    public AccountingService(AppDbContext db, ITenantContext tenant)
+    {
+        this.db = db;
+        this.tenant = tenant;
+    }
+
+    public AccountingService(AppDbContext db) : this(db, new TenantContext()) { }
+
     private static bool IsEffectiveInGl(JournalEntry e)
         => string.IsNullOrEmpty(e.Status) || e.Status is "Posted" or "Reversed";
 
     public Task<Org?> GetCurrentOrgAsync()
     {
-        var anyOwned = db.Orgs.FirstOrDefaultAsync();
-        return anyOwned;
+        return db.Orgs.FirstOrDefaultAsync(o => o.Id == tenant.OrgId);
     }
 
     public async Task<Org> UpdateOrgRegimeAsync(string regime, decimal? nonCashThreshold = null)
@@ -250,7 +261,7 @@ public class AccountingService(AppDbContext db) : IAccountingService
         var r = regime.Trim().ToUpperInvariant();
         if (r is not ("TT133" or "TT200" or "TT88"))
             throw new InvalidOperationException("Chế độ kế toán phải là TT133, TT200 hoặc TT88.");
-        var org = await db.Orgs.FirstOrDefaultAsync()
+        var org = await db.Orgs.FirstOrDefaultAsync(o => o.Id == tenant.OrgId)
             ?? throw new InvalidOperationException("Không tìm thấy tổ chức.");
         org.AccountingRegime = r;
         if (nonCashThreshold is > 0) org.NonCashVatThreshold = nonCashThreshold.Value;
@@ -1224,7 +1235,7 @@ public class AccountingService(AppDbContext db) : IAccountingService
         if (partner == null)
             throw new InvalidOperationException("Cần chọn Đối tác hợp lệ (Khách hàng 131 / NCC 331).");
 
-        var org = await db.Orgs.FirstOrDefaultAsync();
+        var org = await db.Orgs.FirstOrDefaultAsync(o => o.Id == tenant.OrgId);
         var threshold = org?.NonCashVatThreshold ?? 5_000_000m;
         var kind = string.Equals(input.InvoiceKind, "AP", StringComparison.OrdinalIgnoreCase) ? "AP" : "AR";
         var vatAmt = input.VatAmount > 0 ? input.VatAmount : Math.Round(input.Subtotal * input.VatRate / 100m, 0);
@@ -1440,7 +1451,7 @@ public class AccountingService(AppDbContext db) : IAccountingService
     {
         var inv = await db.ArApInvoices.AsNoTracking().FirstOrDefaultAsync(i => i.Id == invoiceId)
             ?? throw new InvalidOperationException("Không tìm thấy hóa đơn.");
-        var org = await db.Orgs.AsNoTracking().FirstOrDefaultAsync() ?? new Org { Name = "VinaCore Enterprise", TaxCode = "0101234567" };
+        var org = await db.Orgs.AsNoTracking().FirstOrDefaultAsync(o => o.Id == tenant.OrgId) ?? new Org { Name = "VinaCore Enterprise", TaxCode = "0101234567" };
         return Tt78XmlService.ValidateTt78(org, inv);
     }
 
@@ -1450,7 +1461,7 @@ public class AccountingService(AppDbContext db) : IAccountingService
             ?? throw new InvalidOperationException("Không tìm thấy hóa đơn.");
         if (inv.InvoiceKind != "AR")
             throw new InvalidOperationException("Chỉ hóa đơn bán ra (AR) mới phát hành đẩy Hilo CQT.");
-        var org = await db.Orgs.FirstOrDefaultAsync() ?? new Org { Name = "VinaCore Enterprise", TaxCode = "0101234567" };
+        var org = await db.Orgs.FirstOrDefaultAsync(o => o.Id == tenant.OrgId) ?? new Org { Name = "VinaCore Enterprise", TaxCode = "0101234567" };
         var res = Tt78XmlService.ValidateTt78(org, inv);
         if (!res.Valid)
             throw new InvalidOperationException("XML TT78 chưa đạt đủ 12 tiêu chí kiểm định.");
@@ -1608,7 +1619,7 @@ public class AccountingService(AppDbContext db) : IAccountingService
 
     private static PagedResult<T> Paginate<T>(List<T> source, int page, int pageSize)
     {
-        var size = pageSize is 15 or 25 or 50 ? pageSize : 15;
+        var size = pageSize <= 0 ? 15 : Math.Clamp(pageSize, 1, 500);
         var total = source.Count;
         var maxPage = Math.Max(1, (int)Math.Ceiling(total / (double)size));
         var safePage = Math.Clamp(page, 1, maxPage);

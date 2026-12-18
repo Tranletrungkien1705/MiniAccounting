@@ -205,8 +205,8 @@ export function ControlTowerPage({ onDownload }) {
   const [tower, setTower] = useState(null)
 
   useEffect(() => {
-    const t = searchParams.get('tab')
-    if (t && ['tower', 'taxes', 'items', 'opening', 'templates'].includes(t)) setTab(t)
+    const t = searchParams.get('tab') || 'tower'
+    if (['tower', 'taxes', 'items', 'opening', 'templates'].includes(t)) setTab(t)
   }, [searchParams])
   const [taxCodes, setTaxCodes] = useState({ items: [], total: 0, page: 1, pageSize: 15 })
   const [items, setItems] = useState({ items: [], total: 0, page: 1, pageSize: 15 })
