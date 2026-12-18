@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using MiniAccounting.Data;
 using MiniAccounting.Models;
@@ -11,6 +12,7 @@ namespace MiniAccounting.Controllers;
 /// Bảng kê VAT 1331/3331, Khóa sổ kỳ kế toán, BCTC 6 cột CĐPS / B02-DN / B01-DN &amp; XML TT78/Hilo.
 /// </summary>
 [ApiController]
+[Authorize]
 [Route("api/v1")]
 [Produces("application/json")]
 public class ApiV1Controller : ControllerBase

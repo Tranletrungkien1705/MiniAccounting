@@ -2,6 +2,7 @@ using System.Data.Common;
 using System.Globalization;
 using System.Security.Claims;
 using System.Text.Json;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using MiniAccounting.Data;
 using VinaCore.Core.Data;
@@ -13,6 +14,7 @@ namespace MiniAccounting.Controllers;
 /// Tự khởi tạo bảng ADO.NET <c>AccDunningSchedules</c> và <c>AccDunningHistory</c> trên cả SQLite và PostgreSQL.
 /// </summary>
 [ApiController]
+[Authorize]
 [Route("api/v1/dunning-chase")]
 [Produces("application/json")]
 public sealed class DunningChaseController : ControllerBase

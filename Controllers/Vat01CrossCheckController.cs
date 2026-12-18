@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Xml.Linq;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using MiniAccounting.Data;
@@ -19,6 +20,7 @@ namespace MiniAccounting.Controllers;
 /// trên cả SQLite và PostgreSQL.
 /// </summary>
 [ApiController]
+[Authorize]
 [Route("api/v1/vat-crosscheck")]
 [Produces("application/json")]
 public sealed class Vat01CrossCheckController : ControllerBase
