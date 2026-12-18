@@ -228,13 +228,21 @@ app.MapPost("/api/orgs/register", async (RegisterOrgDto dto, AppDbContext db) =>
     return Results.Ok(new { orgId = org.Id, apiKey, note = "Gửi header X-Api-Key khi gọi API để dữ liệu cô lập." });
 });
 
-app.MapPost("/api/post-sale", async (SaleDto dto, IAccountingService acc) =>
+app.MapPost("/api/post-sale", async (SaleDto dto, IAccountingService acc, ICache cache, ITenantContext tenant) =>
 {
     if (dto.NetAmount <= 0) return Results.BadRequest(new { error = "netAmount phải > 0" });
-    var id = await acc.PostSaleAsync(string.IsNullOrWhiteSpace(dto.Customer) ? "Khách lẻ" : dto.Customer!,
-        dto.NetAmount, dto.VatAmount, dto.RefNo, "minidms");
-    var e = await acc.GetEntryAsync(id);
-    return Results.Ok(new { id, entryNo = e?.EntryNo });
+    try
+    {
+        var id = await acc.PostSaleAsync(string.IsNullOrWhiteSpace(dto.Customer) ? "Khách lẻ" : dto.Customer!,
+            dto.NetAmount, dto.VatAmount, dto.RefNo, "minidms");
+        await cache.RemoveByPrefixAsync($"acc:dash:{tenant.OrgId}");
+        var e = await acc.GetEntryAsync(id);
+        return Results.Ok(new { id, entryNo = e?.EntryNo });
+    }
+    catch (InvalidOperationException ex)
+    {
+        return Results.BadRequest(new { error = ex.Message });
+    }
 });
 
 app.MapControllers();

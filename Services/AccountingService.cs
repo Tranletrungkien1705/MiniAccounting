@@ -1466,10 +1466,12 @@ public class AccountingService : IAccountingService
         if (!res.Valid)
             throw new InvalidOperationException("XML TT78 chưa đạt đủ 12 tiêu chí kiểm định.");
 
+        if (inv.Status == "Draft")
+            inv = await IssueInvoiceAsync(invoiceId, actor);
+
         inv.CqtCode = string.IsNullOrWhiteSpace(inv.CqtCode) ? $"CQT-{DateTime.UtcNow:yyyyMMdd}-{inv.Id:D5}" : inv.CqtCode;
         inv.HiloSyncStatus = "CQT_ACCEPTED";
         inv.HiloSyncedAt = DateTime.Now;
-        if (inv.Status == "Draft") inv.Status = "Issued";
         await AddAuditAsync("PUSH_HILO_CQT", "ArApInvoice", inv.InvoiceNo, actor, $"Đẩy Hilo CQT thành công · Mã CQT: {inv.CqtCode}");
         await db.SaveChangesAsync();
         return inv;

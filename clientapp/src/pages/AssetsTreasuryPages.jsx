@@ -12,6 +12,8 @@ export function FixedAssetsPage({ onDownload }) {
   const [group, setGroup] = useState('')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(15)
+  const [runPage, setRunPage] = useState(1)
+  const [runPageSize, setRunPageSize] = useState(15)
   const [periodCode, setPeriodCode] = useState(new Date().toISOString().slice(0, 7))
   const [editItem, setEditItem] = useState(null)
   const [disposeModal, setDisposeModal] = useState(null)
@@ -63,7 +65,7 @@ export function FixedAssetsPage({ onDownload }) {
     } catch (e) { setMsg({ ok: false, text: e.message }) }
   }
 
-  const runPaged = paginateClient(runs, 1, 15)
+  const runPaged = paginateClient(runs, runPage, runPageSize)
   const totalCost = paged.items.reduce((s, a) => s + (a.originalCost || 0), 0)
   const totalDep = paged.items.reduce((s, a) => s + (a.accumulatedDep || 0), 0)
   const totalNbv = paged.items.reduce((s, a) => s + (a.netBookValue || 0), 0)
@@ -170,24 +172,27 @@ export function FixedAssetsPage({ onDownload }) {
             <PaginationBar page={paged.page} pageSize={pageSize} total={paged.total} onPage={setPage} onPageSize={s => { setPageSize(s); setPage(1) }} />
           </>
         ) : (
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>Kỳ KH</th><th>Ngày chạy</th><th>Số chứng từ</th><th className="center">Số TS</th><th className="right">Tổng Khấu hao</th><th>Ghi chú</th><th>Trạng thái</th></tr></thead>
-              <tbody>
-                {runPaged.slice.map(r => (
-                  <tr key={r.id}>
-                    <td className="mono" style={{ fontWeight: 700, color: 'var(--brand)' }}>{r.periodCode}</td>
-                    <td>{fmtDate(r.runDate)}</td>
-                    <td className="mono">{r.entryNo || '—'}</td>
-                    <td className="center">{r.assetCount}</td>
-                    <td className="right tnum" style={{ fontWeight: 700 }}>{fmtMoney(r.totalDepreciation)}</td>
-                    <td className="muted">{r.notes}</td>
-                    <td><span className="badge success">{r.status}</span></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <>
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Kỳ KH</th><th>Ngày chạy</th><th>Số chứng từ</th><th className="center">Số TS</th><th className="right">Tổng Khấu hao</th><th>Ghi chú</th><th>Trạng thái</th></tr></thead>
+                <tbody>
+                  {runPaged.slice.map(r => (
+                    <tr key={r.id}>
+                      <td className="mono" style={{ fontWeight: 700, color: 'var(--brand)' }}>{r.periodCode}</td>
+                      <td>{fmtDate(r.runDate)}</td>
+                      <td className="mono">{r.entryNo || '—'}</td>
+                      <td className="center">{r.assetCount}</td>
+                      <td className="right tnum" style={{ fontWeight: 700 }}>{fmtMoney(r.totalDepreciation)}</td>
+                      <td className="muted">{r.notes}</td>
+                      <td><span className="badge success">{r.status}</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <PaginationBar page={runPaged.safePage} pageSize={runPageSize} total={runPaged.total} onPage={setRunPage} onPageSize={s => { setRunPageSize(s); setRunPage(1) }} />
+          </>
         )}
       </div>
 
@@ -260,6 +265,8 @@ export function TreasuryBankPage({ onDownload }) {
   const [rulePageSize, setRulePageSize] = useState(15)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(15)
+  const [runPage, setRunPage] = useState(1)
+  const [runPageSize, setRunPageSize] = useState(15)
   const [feedPage, setFeedPage] = useState(1)
   const [feedPageSize, setFeedPageSize] = useState(15)
   const [showImport, setShowImport] = useState(false)
@@ -734,6 +741,8 @@ export function FxRevaluationPage({ onDownload }) {
   const [rates, setRates] = useState({ items: [], total: 0, page: 1, pageSize: 15 })
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(15)
+  const [runPage, setRunPage] = useState(1)
+  const [runPageSize, setRunPageSize] = useState(15)
   const [editRate, setEditRate] = useState(null)
   const [msg, setMsg] = useState(null)
 
