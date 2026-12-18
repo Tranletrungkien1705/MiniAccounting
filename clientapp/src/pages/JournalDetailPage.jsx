@@ -516,18 +516,18 @@ export function JournalDetailPage({ onChanged }) {
                   <table>
                     <thead>
                       <tr>
-                        <th style={{ minWidth: 190 }}>Tài khoản *</th>
-                        <th style={{ minWidth: 120 }} className="right">Phát sinh Nợ</th>
-                        <th style={{ minWidth: 120 }} className="right">Phát sinh Có</th>
-                        <th style={{ minWidth: 150 }}>Đối tác (Partner)</th>
-                        <th style={{ minWidth: 140 }}>TT Chi phí (CC)</th>
-                        <th style={{ minWidth: 140 }}>TK Ngân hàng</th>
-                        <th style={{ minWidth: 105 }}>Mã thuế</th>
-                        <th style={{ minWidth: 85 }}>Tiền tệ</th>
-                        <th style={{ minWidth: 95 }} className="right">Tỷ giá</th>
-                        <th style={{ minWidth: 130 }}>Hạn thanh toán</th>
-                        <th style={{ minWidth: 160 }}>Ghi chú dòng</th>
-                        <th style={{ width: 42 }}></th>
+                        <th style={{ width: '14%' }}>Tài khoản *</th>
+                        <th style={{ width: '9%' }} className="right">Phát sinh Nợ</th>
+                        <th style={{ width: '9%' }} className="right">Phát sinh Có</th>
+                        <th style={{ width: '11%' }}>Đối tác</th>
+                        <th style={{ width: '10%' }}>TT Chi phí</th>
+                        <th style={{ width: '10%' }}>TK NH</th>
+                        <th style={{ width: '7%' }}>Thuế</th>
+                        <th style={{ width: '6%' }}>NT</th>
+                        <th style={{ width: '6%' }} className="right">Tỷ giá</th>
+                        <th style={{ width: '8%' }}>Hạn TT</th>
+                        <th style={{ width: '7%' }}>Ghi chú</th>
+                        <th style={{ width: 34 }}></th>
                       </tr>
                     </thead>
                     <tbody>

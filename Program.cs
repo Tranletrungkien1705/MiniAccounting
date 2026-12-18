@@ -32,7 +32,11 @@ builder.Services.AddDbContext<AppDbContext>(o =>
 builder.Services.AddScoped<ITenantContext, TenantContext>();
 builder.Services.AddScoped<IAccountingService, AccountingService>();
 builder.Services.AddScoped<IEnterpriseModulesService, EnterpriseModulesService>();
+builder.Services.AddScoped<IDunningAutomationService, DunningAutomationService>();
+builder.Services.AddScoped<IRecurringBillingService, RecurringBillingService>();
 builder.Services.AddScoped<IExportService, ExportService>();
+builder.Services.AddHostedService<OverdueReminderWorker>();
+builder.Services.AddHostedService<AutoRenewalWorker>();
 builder.Services.AddSingleton(new MiniAccounting.Controllers.DunningChaseStore(DbUtil.IsPostgres(conn) ? DbUtil.ToNpgsql(conn) : conn));
 builder.Services.AddSingleton(new MiniAccounting.Controllers.Vat01CrossCheckStore(DbUtil.IsPostgres(conn) ? DbUtil.ToNpgsql(conn) : conn));
 builder.Services.AddHttpClient();
@@ -97,7 +101,11 @@ var securedPolicy = new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBu
         if (http.Items.TryGetValue("ApiKeyOrgVerified", out var v) && v is true) return true;
         return IsAnonymousHttp(http);
     }).Build();
-builder.Services.AddAuthorization(o => { o.FallbackPolicy = securedPolicy; });
+builder.Services.AddAuthorization(o =>
+{
+    o.DefaultPolicy = securedPolicy;
+    o.FallbackPolicy = securedPolicy;
+});
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
     .SetIsOriginAllowed(origin =>
     {

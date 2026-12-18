@@ -210,6 +210,8 @@ export function ArApAgingPage({ onOpenXml, onDownload }) {
             <div className="muted">Lập hóa đơn, phát hành vào sổ cái, khớp phiếu thu/chi và kiểm tra tuổi nợ 5 nhóm quá hạn</div>
           </div>
           <div className="row">
+            <button type="button" className="btn ghost sm" onClick={() => nav('/recurring-billing')}>Hóa đơn định kỳ</button>
+            <button type="button" className="btn ghost sm" onClick={() => nav('/dunning')}>Cấu hình Cadence nhắc nợ</button>
             <button type="button" className="btn ghost sm" onClick={() => onOpenXml(0)}><Icon.Xml /> XML TT78 / Hilo</button>
             <button type="button" className="btn sm" onClick={() => nav('/ar-ap/new')}><Icon.Plus /> Lập Hóa đơn Công nợ</button>
           </div>
@@ -299,6 +301,23 @@ export function ArApAgingPage({ onOpenXml, onDownload }) {
                             )}
                             {i.invoiceKind === 'AR' && (
                               <button type="button" className="btn ghost xs" onClick={() => onOpenXml(i.id)}>TT78/Hilo</button>
+                            )}
+                            {i.invoiceKind === 'AR' && i.status !== 'Draft' && i.status !== 'Cancelled' && remain > 0 && (
+                              <button
+                                type="button"
+                                className={`btn xs ${i.isDunningPaused ? 'warning' : 'ghost'}`}
+                                onClick={async () => {
+                                  try {
+                                    const r = await api.pauseInvoiceDunning(i.id, { paused: !i.isDunningPaused })
+                                    setMsg({ ok: true, text: r.data?.message || 'Đã cập nhật trạng thái nhắc nợ.' })
+                                    loadInvoices()
+                                  } catch (e) {
+                                    setMsg({ ok: false, text: e.message })
+                                  }
+                                }}
+                              >
+                                {i.isDunningPaused ? 'Mở nhắc nợ' : 'Dừng nhắc'}
+                              </button>
                             )}
                           </div>
                         </td>
@@ -413,6 +432,7 @@ export function ArApAgingPage({ onOpenXml, onDownload }) {
                 </select>
               </div>
               <div className="row" style={{ flex: 1, justifyContent: 'flex-end' }}>
+                <button type="button" className="btn ghost sm" onClick={() => nav('/dunning')}>Cấu hình Cadence T-3/T+30</button>
                 <button type="button" className="btn ghost sm" onClick={loadDunning}>Làm mới</button>
                 <button type="button" className="btn sm" disabled={dunningBusy} onClick={() => sendDunningBatch()}>
                   {dunningBusy ? 'Đang phát hành...' : selectedScheduleIds.length > 0 ? `Gửi Nhắc nợ (${selectedScheduleIds.length} HĐ)` : 'Gửi Lô Nhắc nợ AR + VietQR'}

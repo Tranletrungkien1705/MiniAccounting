@@ -15,6 +15,8 @@ import { ArApDetailPage } from './pages/ArApDetailPage'
 import { FinancialReportsPage, TrialBalancePage } from './pages/ReportsPages'
 import { ArApAgingPage } from './pages/ArApAgingPage'
 import { DunningChasePage } from './pages/DunningChasePage'
+import { DunningSchedulesPage } from './pages/DunningSchedulesPage'
+import { RecurringInvoicesPage } from './pages/RecurringInvoicesPage'
 import { VatWorksheetPage } from './pages/VatWorksheetPage'
 import { Vat01CrossCheckPage } from './pages/Vat01CrossCheckPage'
 import { AccountsPage, CostCentersPage, FiscalPeriodsPage, PartnersPage } from './pages/MasterDataPages'
@@ -39,6 +41,8 @@ const MODULES = [
       { label: 'Sổ Quỹ S07 & TGNH S08', to: '/treasury/cash-bank' },
       { label: 'TSCĐ 211 & Khấu hao TT45', to: '/assets/fixed-assets' },
       { label: 'Công nợ phải thu / phải trả & Hóa đơn', to: '/ar-ap' },
+      { label: 'Hóa đơn Định kỳ & Thuê bao (MRR)', to: '/recurring-billing' },
+      { label: 'Lịch Nhắc nợ Tự động (T-3 → T+30)', to: '/dunning' },
       { label: 'Nhắc nợ tự động & VietQR', to: '/dunning-chase' },
       { label: 'Ngoại tệ & Đánh giá TK 413', to: '/fx/revaluation' },
       { label: 'Ghi bút toán mới', action: 'newEntry' },
@@ -104,6 +108,8 @@ function CommandPalette({ open, onClose, onPickAccount, onNav, onAction }) {
     { label: 'TSCĐ 211 / CCDC 242 & Khấu hao TT45', to: '/assets/fixed-assets' },
     { label: 'Đa tiền tệ & Đánh giá lại TK 413', to: '/fx/revaluation' },
     { label: 'Công nợ phải thu / phải trả & Tuổi nợ', to: '/ar-ap' },
+    { label: 'Hóa đơn Định kỳ & Thuê bao (MRR/ARR)', to: '/recurring-billing' },
+    { label: 'Lịch Nhắc nợ Tự động (T-3 / T+3 / T+10 / T+30)', to: '/dunning' },
     { label: 'Nhắc nợ tự động & VietQR (Đa cấp)', to: '/dunning-chase' },
     { label: 'Bảng kê VAT & Tờ khai 01/GTGT', to: '/vat' },
     { label: 'Đối soát 01/GTGT & MST Rủi ro (HTKK XML)', to: '/vat-crosscheck' },
@@ -178,7 +184,9 @@ function ShellLayout({
     if (p === '/ar-ap/new') return { title: 'Lập Hóa đơn Công nợ AR / AP', crumbs: ['Ghi sổ & Tài sản', 'Công nợ & Hóa đơn', 'Lập hóa đơn mới'] }
     if (p.startsWith('/ar-ap/')) return { title: 'Chi tiết Hóa đơn Công nợ AR / AP', crumbs: ['Ghi sổ & Tài sản', 'Công nợ & Hóa đơn', 'Chi tiết hóa đơn'] }
     if (p.startsWith('/ar-ap')) return { title: 'Công nợ Phải thu (131) / Phải trả (331) & Tuổi nợ', crumbs: ['Ghi sổ & Tài sản', 'Công nợ & Tuổi nợ'] }
+    if (p.startsWith('/recurring-billing')) return { title: 'Hóa đơn Định kỳ, Thuê bao & Dự báo MRR/ARR', crumbs: ['Ghi sổ & Tài sản', 'Hóa đơn Định kỳ'] }
     if (p.startsWith('/dunning-chase')) return { title: 'Nhắc nợ Tự động Đa cấp & VietQR Overdue Chase', crumbs: ['Ghi sổ & Tài sản', 'Nhắc nợ tự động & VietQR'] }
+    if (p.startsWith('/dunning')) return { title: 'Lịch Nhắc nợ Tự động (T-3 → T+30) & Phí chậm trả', crumbs: ['Ghi sổ & Tài sản', 'Lịch Nhắc nợ Tự động'] }
     if (p.startsWith('/vat-crosscheck')) return { title: 'Đối soát 01/GTGT (Sổ 133/3331 ↔ CQT) & MST Rủi ro', crumbs: ['Duyệt, Thuế & Khóa sổ', 'Đối soát 01/GTGT & MST Rủi ro'] }
     if (p.startsWith('/vat')) return { title: 'Bảng kê VAT & Tờ khai 01/GTGT (TT78)', crumbs: ['Duyệt, Thuế & Khóa sổ', 'Thuế GTGT'] }
     if (p.startsWith('/trial')) return { title: 'Bảng Cân đối Số phát sinh 6 cột', crumbs: ['Báo cáo & Phân tích', 'Cân đối phát sinh'] }
@@ -630,6 +638,8 @@ function AppInner() {
           <Route path="/ar-ap/new" element={<ArApDetailPage onChanged={() => setRefreshKey(k => k + 1)} />} />
           <Route path="/ar-ap/:id" element={<ArApDetailPage onChanged={() => setRefreshKey(k => k + 1)} />} />
           <Route path="/dunning-chase" element={<DunningChasePage />} />
+          <Route path="/dunning" element={<DunningSchedulesPage />} />
+          <Route path="/recurring-billing" element={<RecurringInvoicesPage />} />
           <Route path="/vat" element={<VatWorksheetPage onOpenXml={(id) => setXmlInvoiceId(id || 0)} onDownload={onDownload} />} />
           <Route path="/vat-crosscheck" element={<Vat01CrossCheckPage />} />
           <Route path="/trial" element={<TrialBalancePage onSelectAccount={openLedgerPage} onDownload={onDownload} />} />

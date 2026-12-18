@@ -169,6 +169,12 @@ public class ArApInvoice : IOrgOwned
     public string HiloSyncStatus { get; set; } = "NOT_SENT";    // NOT_SENT | SIGNED | CQT_ACCEPTED
     public DateTime? HiloSyncedAt { get; set; }
     public string? Notes { get; set; }
+    public bool IsDunningPaused { get; set; }
+    public DateTime? DunningPausedUntil { get; set; }
+    public string? DunningPauseReason { get; set; }
+    public string? DunningPausedBy { get; set; }
+    public decimal LateFeeAccrued { get; set; }
+    public int? RecurringScheduleId { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.Now;
 
     public decimal RemainingAmount => Math.Max(0m, TotalAmount - PaidAmount);
@@ -509,4 +515,182 @@ public class ArDunningSchedule : IOrgOwned
     public string? Notes { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.Now;
     public DateTime UpdatedAt { get; set; } = DateTime.Now;
+}
+
+/// <summary>Chính sách lịch nhắc nợ tự động (T-3, T+3, T+10, T+30) &amp; cấu hình tính lãi chậm trả.</summary>
+public class DunningPolicy : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string PolicyCode { get; set; } = "DUN-STD-01";
+    public string PolicyName { get; set; } = "Chính sách nhắc nợ B2B Chuẩn (T-3 → T+30)";
+    public string? Description { get; set; }
+    public bool IsDefault { get; set; } = true;
+    public bool IsActive { get; set; } = true;
+    public bool AutoRunEnabled { get; set; } = true;
+    public int GracePeriodDays { get; set; } = 3;
+    public decimal DailyLateFeeRatePct { get; set; } = 0.05m; // 0.05%/ngày (~1.5%/tháng)
+    public decimal MaxLateFeeRatePct { get; set; } = 10.0m;   // Trần tối đa 10% giá trị còn nợ
+    public decimal LateFeeFlatVnd { get; set; }
+    public bool IncludeVietQr { get; set; } = true;
+    public string BankBin { get; set; } = "970436";
+    public string BankAccountNo { get; set; } = "0011008899123";
+    public string BankAccountName { get; set; } = "CTY CP VINACORE ENTERPRISE";
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+    public DateTime UpdatedAt { get; set; } = DateTime.Now;
+
+    public List<DunningStage> Stages { get; set; } = [];
+}
+
+/// <summary>Mốc giai đoạn trong lịch nhắc nợ (T-3 trước hạn, T+3, T+10, T+30 quá hạn).</summary>
+public class DunningStage : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public int DunningPolicyId { get; set; }
+    public int StageOrder { get; set; } = 1;
+    public string StageCode { get; set; } = "T_MINUS_3";
+    public string StageName { get; set; } = "Nhắc nhẹ trước hạn (T-3)";
+    public int OffsetDays { get; set; } = -3; // Âm = trước hạn; Dương = sau hạn
+    public string Channel { get; set; } = "Email Brevo";
+    public string SubjectTemplate { get; set; } = "";
+    public string BodyTemplate { get; set; } = "";
+    public bool ApplyLateFee { get; set; }
+    public decimal LateFeeRatePct { get; set; } // 0 = dùng tỷ lệ mặc định của Policy
+    public bool EscalateToLegal { get; set; }
+    public bool IsActive { get; set; } = true;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public DunningPolicy DunningPolicy { get; set; } = null!;
+}
+
+/// <summary>Đợt chạy / xem trước nhắc nợ tự động (Dry-run hoặc Thực thi).</summary>
+public class DunningRun : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string RunNo { get; set; } = "";
+    public int DunningPolicyId { get; set; }
+    public string PolicyName { get; set; } = "";
+    public bool IsDryRun { get; set; }
+    public string TriggeredBy { get; set; } = "chief_acc";
+    public int TotalEvaluated { get; set; }
+    public int EligibleCount { get; set; }
+    public int SkippedPausedCount { get; set; }
+    public int SentCount { get; set; }
+    public decimal TotalOverdueAmount { get; set; }
+    public decimal TotalLateFeeAmount { get; set; }
+    public string Status { get; set; } = "Completed"; // Preview | Completed | Partial
+    public DateTime ExecutedAt { get; set; } = DateTime.Now;
+}
+
+/// <summary>Nhật ký gửi nhắc nợ chi tiết từng hóa đơn trong mỗi DunningRun.</summary>
+public class DunningExecutionLog : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public int DunningRunId { get; set; }
+    public string RunNo { get; set; } = "";
+    public int InvoiceId { get; set; }
+    public string InvoiceNo { get; set; } = "";
+    public int PartnerId { get; set; }
+    public string PartnerCode { get; set; } = "";
+    public string PartnerName { get; set; } = "";
+    public int? StageId { get; set; }
+    public string StageCode { get; set; } = "";
+    public string StageName { get; set; } = "";
+    public int OffsetDays { get; set; }
+    public int DaysOverdue { get; set; }
+    public string Channel { get; set; } = "Email Brevo + Zalo ZNS";
+    public decimal PrincipalAmount { get; set; }
+    public decimal LateFeeAmount { get; set; }
+    public decimal TotalPayableAmount { get; set; }
+    public string VietQrUrl { get; set; } = "";
+    public string ProviderRef { get; set; } = "";
+    public string Status { get; set; } = "Sent"; // Preview | Sent | SkippedPaused | SkippedDuplicate | Failed
+    public string Message { get; set; } = "";
+    public string ExecutedBy { get; set; } = "chief_acc";
+    public DateTime ExecutedAt { get; set; } = DateTime.Now;
+}
+
+/// <summary>Gói dịch vụ / thuê bao định kỳ (SaaS, bảo trì ERP, hạ tầng Cloud).</summary>
+public class SubscriptionPlan : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string PlanCode { get; set; } = "";
+    public string PlanName { get; set; } = "";
+    public string BillingCycle { get; set; } = "Monthly"; // Monthly | Quarterly | Yearly
+    public decimal UnitPrice { get; set; }
+    public decimal VatRate { get; set; } = 10m;
+    public string CurrencyCode { get; set; } = "VND";
+    public string RevenueAccountCode { get; set; } = "511";
+    public string? Description { get; set; }
+    public bool IsActive { get; set; } = true;
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+}
+
+/// <summary>Lịch lập hóa đơn định kỳ &amp; gia hạn thuê bao tự động (Recurring Billing / Subscriptions).</summary>
+public class RecurringSchedule : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string ScheduleCode { get; set; } = "";
+    public string ScheduleName { get; set; } = "";
+    public int PartnerId { get; set; }
+    public string PartnerCode { get; set; } = "";
+    public string PartnerName { get; set; } = "";
+    public int? SubscriptionPlanId { get; set; }
+    public string? PlanCode { get; set; }
+    public string? PlanName { get; set; }
+    public string InvoiceKind { get; set; } = "AR"; // AR | AP
+    public string Frequency { get; set; } = "Monthly"; // Monthly | Quarterly | Yearly
+    public int IntervalCount { get; set; } = 1;
+    public int DayOfMonth { get; set; } = 1;
+    public decimal Subtotal { get; set; }
+    public decimal VatRate { get; set; } = 10m;
+    public decimal VatAmount { get; set; }
+    public decimal TotalAmount { get; set; }
+    public string PaymentMethod { get; set; } = "BankTransfer";
+    public int? CostCenterId { get; set; }
+    public string? CostCenterCode { get; set; }
+    public bool AutoIssue { get; set; } = true;
+    public DateTime StartDate { get; set; } = DateTime.Today;
+    public DateTime NextRunDate { get; set; } = DateTime.Today;
+    public DateTime? EndDate { get; set; }
+    public DateTime? LastRunDate { get; set; }
+    public int? LastInvoiceId { get; set; }
+    public string? LastInvoiceNo { get; set; }
+    public int RunCount { get; set; }
+    public string Status { get; set; } = "Active"; // Active | Paused | Completed | Cancelled
+    public DateTime? PausedAt { get; set; }
+    public string? PauseReason { get; set; }
+    public string? Notes { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+    public DateTime UpdatedAt { get; set; } = DateTime.Now;
+}
+
+/// <summary>Lịch sử sinh hóa đơn &amp; bút toán tự động từ lịch định kỳ.</summary>
+public class RecurringRunHistory : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string RunNo { get; set; } = "";
+    public int RecurringScheduleId { get; set; }
+    public string ScheduleCode { get; set; } = "";
+    public string PartnerName { get; set; } = "";
+    public int? InvoiceId { get; set; }
+    public string? InvoiceNo { get; set; }
+    public int? JournalEntryId { get; set; }
+    public string? EntryNo { get; set; }
+    public string BillingPeriodLabel { get; set; } = "";
+    public DateTime BillingDate { get; set; } = DateTime.Today;
+    public decimal Subtotal { get; set; }
+    public decimal VatAmount { get; set; }
+    public decimal TotalAmount { get; set; }
+    public string RunMode { get; set; } = "Manual"; // Manual | AutoRenewalWorker | Seeded
+    public string Status { get; set; } = "Success"; // Success | Skipped | Failed
+    public string Message { get; set; } = "";
+    public string ExecutedBy { get; set; } = "system";
+    public DateTime ExecutedAt { get; set; } = DateTime.Now;
 }

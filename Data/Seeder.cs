@@ -791,6 +791,312 @@ public static class Seeder
             }
             if (idx > 1) await db.SaveChangesAsync();
         }
+
+        await SeedDunningAndRecurringAsync(db, orgId, t);
+    }
+
+    private static async Task SeedDunningAndRecurringAsync(AppDbContext db, Guid orgId, DateTime t)
+    {
+        var vcb = await db.BankAccounts.IgnoreQueryFilters().FirstOrDefaultAsync(b => b.OrgId == orgId && b.Code == "VCB-VND");
+        var bin = vcb?.VietQrBin ?? "970436";
+        var accNo = vcb?.AccountNumber ?? "0011008899123";
+        var accName = vcb?.AccountHolder ?? "CTY CP VINACORE ENTERPRISE";
+
+        if (!await db.DunningPolicies.IgnoreQueryFilters().AnyAsync(p => p.OrgId == orgId))
+        {
+            var pStd = new DunningPolicy
+            {
+                OrgId = orgId,
+                PolicyCode = "DUN-STD-01",
+                PolicyName = "Chính sách Nhắc nợ B2B Chuẩn (T-3 → T+30)",
+                Description = "Lịch nhắc nợ tự động 4 mốc trước & sau hạn kèm mã VietQR NAPAS 247 và lãi chậm trả 0.05%/ngày sau 3 ngày ân hạn.",
+                IsDefault = true,
+                IsActive = true,
+                AutoRunEnabled = true,
+                GracePeriodDays = 3,
+                DailyLateFeeRatePct = 0.05m,
+                MaxLateFeeRatePct = 10.0m,
+                LateFeeFlatVnd = 0m,
+                IncludeVietQr = true,
+                BankBin = bin,
+                BankAccountNo = accNo,
+                BankAccountName = accName,
+                Stages =
+                [
+                    new DunningStage
+                    {
+                        OrgId = orgId, StageOrder = 1, StageCode = "T_MINUS_3",
+                        StageName = "Nhắc nhẹ trước hạn (T-3)", OffsetDays = -3,
+                        Channel = "Email Brevo",
+                        SubjectTemplate = "[Nhắc trước hạn] Hóa đơn {InvoiceNo} sắp đến hạn thanh toán",
+                        BodyTemplate = "Kính gửi {PartnerName}, hóa đơn {InvoiceNo} trị giá {TotalPayable}đ sẽ đến hạn thanh toán sau 3 ngày.",
+                        ApplyLateFee = false, LateFeeRatePct = 0m, EscalateToLegal = false, IsActive = true
+                    },
+                    new DunningStage
+                    {
+                        OrgId = orgId, StageOrder = 2, StageCode = "T_PLUS_3",
+                        StageName = "Nhắc lần 1 quá hạn + VietQR (T+3)", OffsetDays = 3,
+                        Channel = "Email Brevo + Zalo ZNS",
+                        SubjectTemplate = "[Quá hạn 3 ngày] Đề nghị thanh toán HĐ {InvoiceNo}",
+                        BodyTemplate = "Kính gửi {PartnerName}, hóa đơn {InvoiceNo} đã quá hạn {DaysOverdue} ngày. Vui lòng quét mã VietQR để tất toán {TotalPayable}đ.",
+                        ApplyLateFee = false, LateFeeRatePct = 0m, EscalateToLegal = false, IsActive = true
+                    },
+                    new DunningStage
+                    {
+                        OrgId = orgId, StageOrder = 3, StageCode = "T_PLUS_10",
+                        StageName = "Cảnh báo quá hạn + Phí chậm trả (T+10)", OffsetDays = 10,
+                        Channel = "Email Brevo + Zalo ZNS",
+                        SubjectTemplate = "[Cảnh báo quá hạn] HĐ {InvoiceNo} phát sinh lãi chậm trả",
+                        BodyTemplate = "Hóa đơn {InvoiceNo} đã quá hạn {DaysOverdue} ngày. Phí chậm trả tạm tính {LateFee}đ, tổng cần thanh toán {TotalPayable}đ.",
+                        ApplyLateFee = true, LateFeeRatePct = 0.05m, EscalateToLegal = false, IsActive = true
+                    },
+                    new DunningStage
+                    {
+                        OrgId = orgId, StageOrder = 4, StageCode = "T_PLUS_30",
+                        StageName = "Thông báo thu hồi công nợ & Pháp chế (T+30)", OffsetDays = 30,
+                        Channel = "Email + ZNS + Pháp chế",
+                        SubjectTemplate = "[Khẩn - Quá hạn >30 ngày] Chuyển hồ sơ thu hồi HĐ {InvoiceNo}",
+                        BodyTemplate = "Hóa đơn {InvoiceNo} của {PartnerName} đã quá hạn {DaysOverdue} ngày. Đề nghị thanh toán ngay {TotalPayable}đ trước khi chuyển pháp chế.",
+                        ApplyLateFee = true, LateFeeRatePct = 0.08m, EscalateToLegal = true, IsActive = true
+                    }
+                ]
+            };
+            var pVip = new DunningPolicy
+            {
+                OrgId = orgId,
+                PolicyCode = "DUN-ECOM-02",
+                PolicyName = "Chính sách Đối soát Sàn TMĐT & Đại lý VIP",
+                Description = "Gia hạn ân hạn 7 ngày cho đối tác sàn thương mại điện tử, áp dụng lãi chậm trả 0.03%/ngày.",
+                IsDefault = false,
+                IsActive = true,
+                AutoRunEnabled = false,
+                GracePeriodDays = 7,
+                DailyLateFeeRatePct = 0.03m,
+                MaxLateFeeRatePct = 5.0m,
+                LateFeeFlatVnd = 0m,
+                IncludeVietQr = true,
+                BankBin = bin,
+                BankAccountNo = accNo,
+                BankAccountName = accName,
+                Stages =
+                [
+                    new DunningStage { OrgId = orgId, StageOrder = 1, StageCode = "T_MINUS_3", StageName = "Đối chiếu số liệu trước hạn (T-3)", OffsetDays = -3, Channel = "Email Brevo", ApplyLateFee = false, IsActive = true },
+                    new DunningStage { OrgId = orgId, StageOrder = 2, StageCode = "T_PLUS_3", StageName = "Nhắc đối soát ví sàn (T+3)", OffsetDays = 3, Channel = "Email Brevo + Zalo ZNS", ApplyLateFee = false, IsActive = true },
+                    new DunningStage { OrgId = orgId, StageOrder = 3, StageCode = "T_PLUS_10", StageName = "Cảnh báo lệch đối soát + Phí (T+10)", OffsetDays = 10, Channel = "Email Brevo + Zalo ZNS", ApplyLateFee = true, LateFeeRatePct = 0.03m, IsActive = true },
+                    new DunningStage { OrgId = orgId, StageOrder = 4, StageCode = "T_PLUS_30", StageName = "Tạm khóa chiết khấu & Thu hồi (T+30)", OffsetDays = 30, Channel = "Email + ZNS + Pháp chế", ApplyLateFee = true, LateFeeRatePct = 0.05m, EscalateToLegal = true, IsActive = true }
+                ]
+            };
+            db.DunningPolicies.AddRange(pStd, pVip);
+            await db.SaveChangesAsync();
+
+            var invTd = await db.ArApInvoices.IgnoreQueryFilters().FirstOrDefaultAsync(i => i.OrgId == orgId && i.InvoiceNo == "HD-TD-2026-099");
+            var invSp = await db.ArApInvoices.IgnoreQueryFilters().FirstOrDefaultAsync(i => i.OrgId == orgId && i.InvoiceNo == "HD-SP-2026-002");
+            if (invTd != null || invSp != null)
+            {
+                var run = new DunningRun
+                {
+                    OrgId = orgId,
+                    RunNo = $"DRUN-{t:yyMMdd}-0001",
+                    DunningPolicyId = pStd.Id,
+                    PolicyName = pStd.PolicyName,
+                    IsDryRun = false,
+                    TriggeredBy = "OverdueReminderWorker",
+                    TotalEvaluated = (invTd != null ? 1 : 0) + (invSp != null ? 1 : 0),
+                    EligibleCount = (invTd != null ? 1 : 0) + (invSp != null ? 1 : 0),
+                    SkippedPausedCount = 0,
+                    SentCount = (invTd != null ? 1 : 0) + (invSp != null ? 1 : 0),
+                    TotalOverdueAmount = (invTd?.RemainingAmount ?? 0m) + (invSp?.RemainingAmount ?? 0m),
+                    TotalLateFeeAmount = 0m,
+                    Status = "Completed",
+                    ExecutedAt = t.AddDays(-1)
+                };
+                db.DunningRuns.Add(run);
+                await db.SaveChangesAsync();
+
+                if (invTd != null)
+                {
+                    var feeTd = Services.LateFeeCalculator.Calculate(invTd.RemainingAmount, 75, 3, 0.08m, 10m).FinalLateFee;
+                    run.TotalLateFeeAmount += feeTd;
+                    db.DunningExecutionLogs.Add(new DunningExecutionLog
+                    {
+                        OrgId = orgId, DunningRunId = run.Id, RunNo = run.RunNo,
+                        InvoiceId = invTd.Id, InvoiceNo = invTd.InvoiceNo,
+                        PartnerId = invTd.PartnerId, PartnerCode = invTd.PartnerCode, PartnerName = invTd.PartnerName,
+                        StageCode = "T_PLUS_30", StageName = "Thông báo thu hồi công nợ & Pháp chế (T+30)",
+                        OffsetDays = 30, DaysOverdue = 75, Channel = "Email + ZNS + Pháp chế",
+                        PrincipalAmount = invTd.RemainingAmount, LateFeeAmount = feeTd, TotalPayableAmount = invTd.RemainingAmount + feeTd,
+                        VietQrUrl = Services.VietQrPayloadHelper.BuildVietQrImageUrl(bin, accNo, invTd.RemainingAmount + feeTd, $"TT {invTd.InvoiceNo}", accName),
+                        ProviderRef = $"BREVO+ZNS-{t.AddDays(-1):yyMMdd}-{invTd.PartnerCode}",
+                        Status = "Sent",
+                        Message = $"Đã gửi thông báo cấp T+30 kèm VietQR và phí chậm trả {feeTd:N0}đ.",
+                        ExecutedBy = "OverdueReminderWorker",
+                        ExecutedAt = t.AddDays(-1)
+                    });
+                }
+                if (invSp != null)
+                {
+                    var feeSp = Services.LateFeeCalculator.Calculate(invSp.RemainingAmount, 15, 3, 0.05m, 10m).FinalLateFee;
+                    run.TotalLateFeeAmount += feeSp;
+                    db.DunningExecutionLogs.Add(new DunningExecutionLog
+                    {
+                        OrgId = orgId, DunningRunId = run.Id, RunNo = run.RunNo,
+                        InvoiceId = invSp.Id, InvoiceNo = invSp.InvoiceNo,
+                        PartnerId = invSp.PartnerId, PartnerCode = invSp.PartnerCode, PartnerName = invSp.PartnerName,
+                        StageCode = "T_PLUS_10", StageName = "Cảnh báo quá hạn + Phí chậm trả (T+10)",
+                        OffsetDays = 10, DaysOverdue = 15, Channel = "Email Brevo + Zalo ZNS",
+                        PrincipalAmount = invSp.RemainingAmount, LateFeeAmount = feeSp, TotalPayableAmount = invSp.RemainingAmount + feeSp,
+                        VietQrUrl = Services.VietQrPayloadHelper.BuildVietQrImageUrl(bin, accNo, invSp.RemainingAmount + feeSp, $"TT {invSp.InvoiceNo}", accName),
+                        ProviderRef = $"BREVO+ZNS-{t.AddDays(-1):yyMMdd}-{invSp.PartnerCode}",
+                        Status = "Sent",
+                        Message = $"Đã gửi cảnh báo T+10 kèm VietQR và phí chậm trả {feeSp:N0}đ.",
+                        ExecutedBy = "OverdueReminderWorker",
+                        ExecutedAt = t.AddDays(-1)
+                    });
+                }
+                await db.SaveChangesAsync();
+            }
+        }
+
+        if (!await db.SubscriptionPlans.IgnoreQueryFilters().AnyAsync(p => p.OrgId == orgId))
+        {
+            var plans = new List<SubscriptionPlan>
+            {
+                new()
+                {
+                    OrgId = orgId, PlanCode = "PLAN-ERP-STD", PlanName = "Gói ERP Kế toán & Hóa đơn Điện tử Chuẩn",
+                    BillingCycle = "Monthly", UnitPrice = 12_000_000m, VatRate = 8m, RevenueAccountCode = "511",
+                    Description = "Vận hành phần mềm kế toán TT133/TT200, kết nối HĐĐT Hilo/TT78 & sao kê ngân hàng tự động.", IsActive = true
+                },
+                new()
+                {
+                    OrgId = orgId, PlanCode = "PLAN-ERP-ENT", PlanName = "Gói Enterprise Đa Chi Nhánh & Hợp Nhất BCTC",
+                    BillingCycle = "Monthly", UnitPrice = 35_000_000m, VatRate = 10m, RevenueAccountCode = "511",
+                    Description = "Full phân hệ đa công ty, khóa sổ 9 bước, BI dòng tiền 13 tuần & AI Copilot.", IsActive = true
+                },
+                new()
+                {
+                    OrgId = orgId, PlanCode = "PLAN-CLOUD-QTR", PlanName = "Gói Hạ tầng Cloud & Sao lưu Dữ liệu Quý",
+                    BillingCycle = "Quarterly", UnitPrice = 24_000_000m, VatRate = 10m, RevenueAccountCode = "511",
+                    Description = "Cụm Postgres dự phòng đa vùng, sao lưu tự động hàng giờ theo quý.", IsActive = true
+                },
+                new()
+                {
+                    OrgId = orgId, PlanCode = "PLAN-TAX-YEAR", PlanName = "Gói Bảo trì & Quyết toán Thuế Trọn năm",
+                    BillingCycle = "Yearly", UnitPrice = 96_000_000m, VatRate = 10m, RevenueAccountCode = "511",
+                    Description = "Bảo trì 24/7, đối soát 01/GTGT tự động & hỗ trợ quyết toán thuế năm.", IsActive = true
+                }
+            };
+            db.SubscriptionPlans.AddRange(plans);
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.RecurringSchedules.IgnoreQueryFilters().AnyAsync(s => s.OrgId == orgId))
+        {
+            var partners = await db.Partners.IgnoreQueryFilters().Where(p => p.OrgId == orgId).ToListAsync();
+            var plans = await db.SubscriptionPlans.IgnoreQueryFilters().Where(p => p.OrgId == orgId).ToListAsync();
+            var ccs = await db.CostCenters.IgnoreQueryFilters().Where(c => c.OrgId == orgId).ToListAsync();
+
+            var pTiktok = partners.FirstOrDefault(p => p.PartnerCode == "KH-TIKTOK") ?? partners.FirstOrDefault();
+            var pShopee = partners.FirstOrDefault(p => p.PartnerCode == "KH-SHOPEE") ?? partners.FirstOrDefault();
+            var pCreta = partners.FirstOrDefault(p => p.PartnerCode == "KH-AUTO-CRETA") ?? partners.FirstOrDefault();
+            var pThanhDat = partners.FirstOrDefault(p => p.PartnerCode == "KH-LE-HN") ?? partners.FirstOrDefault();
+
+            var plStd = plans.FirstOrDefault(p => p.PlanCode == "PLAN-ERP-STD");
+            var plEnt = plans.FirstOrDefault(p => p.PlanCode == "PLAN-ERP-ENT");
+            var plQtr = plans.FirstOrDefault(p => p.PlanCode == "PLAN-CLOUD-QTR");
+            var plYear = plans.FirstOrDefault(p => p.PlanCode == "PLAN-TAX-YEAR");
+            var ccHq = ccs.FirstOrDefault(c => c.Code == "HQ");
+            var ccTts = ccs.FirstOrDefault(c => c.Code == "TTS");
+
+            if (pTiktok != null)
+            {
+                var month1 = new DateTime(t.Year, t.Month, 1);
+                var schedules = new List<RecurringSchedule>
+                {
+                    new()
+                    {
+                        OrgId = orgId, ScheduleCode = "REC-2026-0001",
+                        ScheduleName = "Thuê bao ERP Đa chi nhánh — TikTok Shop VN",
+                        PartnerId = pTiktok.Id, PartnerCode = pTiktok.PartnerCode, PartnerName = pTiktok.PartnerName,
+                        SubscriptionPlanId = plEnt?.Id, PlanCode = plEnt?.PlanCode, PlanName = plEnt?.PlanName,
+                        InvoiceKind = "AR", Frequency = "Monthly", IntervalCount = 1, DayOfMonth = 5,
+                        Subtotal = 35_000_000m, VatRate = 10m, VatAmount = 3_500_000m, TotalAmount = 38_500_000m,
+                        PaymentMethod = "BankTransfer", CostCenterId = ccTts?.Id, CostCenterCode = ccTts?.Code ?? "TTS",
+                        AutoIssue = true, StartDate = month1.AddMonths(-3), NextRunDate = month1.AddMonths(1).AddDays(4),
+                        LastRunDate = month1.AddDays(4), LastInvoiceNo = "HD-TT-2026-001", RunCount = 3,
+                        Status = "Active", Notes = "Tự động xuất HĐĐT TT78 ngày 05 hàng tháng"
+                    },
+                    new()
+                    {
+                        OrgId = orgId, ScheduleCode = "REC-2026-0002",
+                        ScheduleName = "Phí vận hành đối soát sàn — Shopee Mall VN",
+                        PartnerId = (pShopee ?? pTiktok).Id, PartnerCode = (pShopee ?? pTiktok).PartnerCode, PartnerName = (pShopee ?? pTiktok).PartnerName,
+                        SubscriptionPlanId = plStd?.Id, PlanCode = plStd?.PlanCode, PlanName = plStd?.PlanName,
+                        InvoiceKind = "AR", Frequency = "Monthly", IntervalCount = 1, DayOfMonth = 10,
+                        Subtotal = 12_000_000m, VatRate = 8m, VatAmount = 960_000m, TotalAmount = 12_960_000m,
+                        PaymentMethod = "BankTransfer", CostCenterId = ccHq?.Id, CostCenterCode = ccHq?.Code ?? "HQ",
+                        AutoIssue = true, StartDate = month1.AddMonths(-2), NextRunDate = t.AddDays(2),
+                        LastRunDate = month1.AddMonths(-1).AddDays(9), LastInvoiceNo = "HD-SP-2026-002", RunCount = 2,
+                        Status = "Active", Notes = "Hợp đồng dịch vụ tích hợp API đối soát COD"
+                    },
+                    new()
+                    {
+                        OrgId = orgId, ScheduleCode = "REC-2026-0003",
+                        ScheduleName = "Hạ tầng Cloud & Backup Quý — Minh Phát Auto",
+                        PartnerId = (pCreta ?? pTiktok).Id, PartnerCode = (pCreta ?? pTiktok).PartnerCode, PartnerName = (pCreta ?? pTiktok).PartnerName,
+                        SubscriptionPlanId = plQtr?.Id, PlanCode = plQtr?.PlanCode, PlanName = plQtr?.PlanName,
+                        InvoiceKind = "AR", Frequency = "Quarterly", IntervalCount = 1, DayOfMonth = 15,
+                        Subtotal = 24_000_000m, VatRate = 10m, VatAmount = 2_400_000m, TotalAmount = 26_400_000m,
+                        PaymentMethod = "BankTransfer", CostCenterId = ccHq?.Id, CostCenterCode = ccHq?.Code ?? "HQ",
+                        AutoIssue = true, StartDate = month1.AddMonths(-3), NextRunDate = month1.AddMonths(1).AddDays(14),
+                        LastRunDate = month1.AddMonths(-2).AddDays(14), RunCount = 1,
+                        Status = "Active", Notes = "Thanh toán định kỳ theo quý (8tr/tháng quy đổi)"
+                    },
+                    new()
+                    {
+                        OrgId = orgId, ScheduleCode = "REC-2026-0004",
+                        ScheduleName = "Bảo trì ERP & Quyết toán Thuế năm — Vận tải Thành Đạt",
+                        PartnerId = (pThanhDat ?? pTiktok).Id, PartnerCode = (pThanhDat ?? pTiktok).PartnerCode, PartnerName = (pThanhDat ?? pTiktok).PartnerName,
+                        SubscriptionPlanId = plYear?.Id, PlanCode = plYear?.PlanCode, PlanName = plYear?.PlanName,
+                        InvoiceKind = "AR", Frequency = "Yearly", IntervalCount = 1, DayOfMonth = 1,
+                        Subtotal = 96_000_000m, VatRate = 10m, VatAmount = 9_600_000m, TotalAmount = 105_600_000m,
+                        PaymentMethod = "BankTransfer", CostCenterId = ccHq?.Id, CostCenterCode = ccHq?.Code ?? "HQ",
+                        AutoIssue = false, StartDate = month1.AddMonths(-6), NextRunDate = month1.AddMonths(5),
+                        RunCount = 1, Status = "Paused", PausedAt = t.AddDays(-5),
+                        PauseReason = "Tạm dừng gia hạn chờ đối tác tất toán công nợ HD-TD-2026-099",
+                        Notes = "Khôi phục tự động sau khi thu hồi công nợ quá hạn"
+                    }
+                };
+                db.RecurringSchedules.AddRange(schedules);
+                await db.SaveChangesAsync();
+
+                var firstSch = schedules[0];
+                var secondSch = schedules[1];
+                db.RecurringRunHistories.AddRange(
+                    new RecurringRunHistory
+                    {
+                        OrgId = orgId, RunNo = $"RRUN-{t:yyMMdd}-0001",
+                        RecurringScheduleId = firstSch.Id, ScheduleCode = firstSch.ScheduleCode, PartnerName = firstSch.PartnerName,
+                        InvoiceNo = "HD-TT-2026-001", BillingPeriodLabel = $"Tháng {t:MM/yyyy}", BillingDate = month1.AddDays(4),
+                        Subtotal = firstSch.Subtotal, VatAmount = firstSch.VatAmount, TotalAmount = firstSch.TotalAmount,
+                        RunMode = "Seeded", Status = "Success",
+                        Message = $"Đã phát hành hóa đơn định kỳ kỳ tháng {t:MM/yyyy}.",
+                        ExecutedBy = "AutoRenewalWorker", ExecutedAt = t.AddDays(-4)
+                    },
+                    new RecurringRunHistory
+                    {
+                        OrgId = orgId, RunNo = $"RRUN-{t:yyMMdd}-0002",
+                        RecurringScheduleId = secondSch.Id, ScheduleCode = secondSch.ScheduleCode, PartnerName = secondSch.PartnerName,
+                        InvoiceNo = "HD-SP-2026-002", BillingPeriodLabel = $"Tháng {t.AddMonths(-1):MM/yyyy}", BillingDate = month1.AddMonths(-1).AddDays(9),
+                        Subtotal = secondSch.Subtotal, VatAmount = secondSch.VatAmount, TotalAmount = secondSch.TotalAmount,
+                        RunMode = "Seeded", Status = "Success",
+                        Message = $"Đã phát hành hóa đơn định kỳ kỳ tháng {t.AddMonths(-1):MM/yyyy}.",
+                        ExecutedBy = "AutoRenewalWorker", ExecutedAt = t.AddMonths(-1).AddDays(9)
+                    }
+                );
+                await db.SaveChangesAsync();
+            }
+        }
     }
 
     /// <summary>Seed hệ thống tài khoản chuẩn TT133 cho 1 tổ chức (dùng cả org mặc định lẫn org mới đăng ký).</summary>

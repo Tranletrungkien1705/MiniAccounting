@@ -165,6 +165,24 @@ export const api = {
   arDunningSchedules: (p) => req(`/ar-aging/dunning-schedules${qs(p)}`),
   sendArDunningBatch: (b = {}) => req('/ar-aging/send-dunning-batch', { method: 'POST', body: b }),
 
+  // Automated Dunning Cadence, Late Fee & Invoice Pause (/api/v1/dunning/*)
+  dunningSchedules: (p) => req(`/dunning/schedules${qs(p)}`),
+  saveDunningPolicy: (b) => b?.id ? req(`/dunning/schedules/${b.id}`, { method: 'PUT', body: b }) : req('/dunning/schedules', { method: 'POST', body: b }),
+  dunningRunPreview: (b = {}) => req('/dunning/run-preview', { method: 'POST', body: b }),
+  dunningExecute: (b = {}) => req('/dunning/execute', { method: 'POST', body: b }),
+  pauseInvoiceDunning: (invoiceId, b = {}) => req(`/invoices/${invoiceId}/dunning/pause`, { method: 'POST', body: b }),
+  dunningLogs: (p) => req(`/dunning/logs${qs(p)}`),
+
+  // Recurring Billing & Subscriptions (/api/v1/recurring-schedules/*)
+  recurringSchedules: (p) => req(`/recurring-schedules${qs(p)}`),
+  saveRecurringSchedule: (b) => b?.id ? req(`/recurring-schedules/${b.id}`, { method: 'PUT', body: b }) : req('/recurring-schedules', { method: 'POST', body: b }),
+  pauseRecurringSchedule: (id, b = {}) => req(`/recurring-schedules/${id}/pause`, { method: 'POST', body: b }),
+  resumeRecurringSchedule: (id, b = {}) => req(`/recurring-schedules/${id}/resume`, { method: 'POST', body: b }),
+  runNowRecurringSchedule: (id) => req(`/recurring-schedules/${id}/run-now`, { method: 'POST', body: {} }),
+  recurringForecast: (months = 6) => req(`/recurring-schedules/forecast${qs({ months })}`),
+  recurringPlans: () => req('/recurring-schedules/plans'),
+  saveRecurringPlan: (b) => req('/recurring-schedules/plans', { method: 'POST', body: b }),
+
   // Wave 2 & 3: Fixed Assets TSCĐ TT45 & Depreciation
   fixedAssets: (p) => req(`/fixed-assets${qs(p)}`),
   createFixedAsset: (b) => req('/fixed-assets', { method: 'POST', body: b }),

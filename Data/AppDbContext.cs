@@ -35,6 +35,13 @@ public class AppDbContext : DbContext
     public DbSet<IntegrationInboxEvent> IntegrationInboxEvents => Set<IntegrationInboxEvent>();
     public DbSet<BankAutoClearingRule> BankAutoClearingRules => Set<BankAutoClearingRule>();
     public DbSet<ArDunningSchedule> ArDunningSchedules => Set<ArDunningSchedule>();
+    public DbSet<DunningPolicy> DunningPolicies => Set<DunningPolicy>();
+    public DbSet<DunningStage> DunningStages => Set<DunningStage>();
+    public DbSet<DunningRun> DunningRuns => Set<DunningRun>();
+    public DbSet<DunningExecutionLog> DunningExecutionLogs => Set<DunningExecutionLog>();
+    public DbSet<SubscriptionPlan> SubscriptionPlans => Set<SubscriptionPlan>();
+    public DbSet<RecurringSchedule> RecurringSchedules => Set<RecurringSchedule>();
+    public DbSet<RecurringRunHistory> RecurringRunHistories => Set<RecurringRunHistory>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -110,6 +117,9 @@ public class AppDbContext : DbContext
             e.Property(x => x.VatAmount).HasPrecision(18, 2);
             e.Property(x => x.TotalAmount).HasPrecision(18, 2);
             e.Property(x => x.PaidAmount).HasPrecision(18, 2);
+            e.Property(x => x.LateFeeAccrued).HasPrecision(18, 2);
+            e.Property(x => x.DunningPauseReason).HasMaxLength(300);
+            e.Property(x => x.DunningPausedBy).HasMaxLength(120);
             e.Ignore(x => x.RemainingAmount);
             e.HasQueryFilter(x => x.OrgId == _orgId);
         });
@@ -237,6 +247,84 @@ public class AppDbContext : DbContext
             e.Property(x => x.AgingBucket).HasMaxLength(32);
             e.Property(x => x.Status).HasMaxLength(24);
             e.Property(x => x.RemainingAmount).HasPrecision(18, 2);
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<DunningPolicy>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.PolicyCode }).IsUnique();
+            e.Property(x => x.PolicyCode).HasMaxLength(40);
+            e.Property(x => x.PolicyName).HasMaxLength(200);
+            e.Property(x => x.DailyLateFeeRatePct).HasPrecision(8, 4);
+            e.Property(x => x.MaxLateFeeRatePct).HasPrecision(8, 2);
+            e.Property(x => x.LateFeeFlatVnd).HasPrecision(18, 2);
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<DunningStage>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.DunningPolicyId, x.StageOrder });
+            e.Property(x => x.StageCode).HasMaxLength(40);
+            e.Property(x => x.StageName).HasMaxLength(160);
+            e.Property(x => x.Channel).HasMaxLength(80);
+            e.Property(x => x.LateFeeRatePct).HasPrecision(8, 4);
+            e.HasOne(x => x.DunningPolicy).WithMany(p => p.Stages).HasForeignKey(x => x.DunningPolicyId).OnDelete(DeleteBehavior.Cascade);
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<DunningRun>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.RunNo }).IsUnique();
+            e.Property(x => x.RunNo).HasMaxLength(40);
+            e.Property(x => x.Status).HasMaxLength(24);
+            e.Property(x => x.TotalOverdueAmount).HasPrecision(18, 2);
+            e.Property(x => x.TotalLateFeeAmount).HasPrecision(18, 2);
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<DunningExecutionLog>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.RunNo });
+            e.HasIndex(x => new { x.OrgId, x.InvoiceId });
+            e.Property(x => x.RunNo).HasMaxLength(40);
+            e.Property(x => x.InvoiceNo).HasMaxLength(40);
+            e.Property(x => x.StageCode).HasMaxLength(40);
+            e.Property(x => x.Status).HasMaxLength(24);
+            e.Property(x => x.PrincipalAmount).HasPrecision(18, 2);
+            e.Property(x => x.LateFeeAmount).HasPrecision(18, 2);
+            e.Property(x => x.TotalPayableAmount).HasPrecision(18, 2);
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<SubscriptionPlan>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.PlanCode }).IsUnique();
+            e.Property(x => x.PlanCode).HasMaxLength(40);
+            e.Property(x => x.PlanName).HasMaxLength(200);
+            e.Property(x => x.BillingCycle).HasMaxLength(24);
+            e.Property(x => x.UnitPrice).HasPrecision(18, 2);
+            e.Property(x => x.VatRate).HasPrecision(8, 2);
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<RecurringSchedule>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.ScheduleCode }).IsUnique();
+            e.HasIndex(x => new { x.OrgId, x.Status, x.NextRunDate });
+            e.Property(x => x.ScheduleCode).HasMaxLength(40);
+            e.Property(x => x.ScheduleName).HasMaxLength(200);
+            e.Property(x => x.Frequency).HasMaxLength(24);
+            e.Property(x => x.Status).HasMaxLength(24);
+            e.Property(x => x.Subtotal).HasPrecision(18, 2);
+            e.Property(x => x.VatRate).HasPrecision(8, 2);
+            e.Property(x => x.VatAmount).HasPrecision(18, 2);
+            e.Property(x => x.TotalAmount).HasPrecision(18, 2);
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<RecurringRunHistory>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.RunNo }).IsUnique();
+            e.HasIndex(x => new { x.OrgId, x.RecurringScheduleId, x.BillingDate });
+            e.Property(x => x.RunNo).HasMaxLength(40);
+            e.Property(x => x.ScheduleCode).HasMaxLength(40);
+            e.Property(x => x.Status).HasMaxLength(24);
+            e.Property(x => x.Subtotal).HasPrecision(18, 2);
+            e.Property(x => x.VatAmount).HasPrecision(18, 2);
+            e.Property(x => x.TotalAmount).HasPrecision(18, 2);
             e.HasQueryFilter(x => x.OrgId == _orgId);
         });
     }
