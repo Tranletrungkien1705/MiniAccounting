@@ -91,6 +91,11 @@ export function ArApDetailPage({ onChanged }) {
   }, [id, isNew])
 
   useEffect(() => {
+    setTt78(null)
+    setTab('info')
+  }, [id])
+
+  useEffect(() => {
     loadDetail()
   }, [loadDetail])
 
@@ -108,10 +113,10 @@ export function ArApDetailPage({ onChanged }) {
   }, [isNew, detail?.invoice?.id, detail?.invoice?.invoiceKind])
 
   useEffect(() => {
-    if (tab === 'tt78' && detail?.invoice?.invoiceKind === 'AR' && !tt78) {
+    if (tab === 'tt78' && detail?.invoice?.id === Number(id) && detail?.invoice?.invoiceKind === 'AR' && !tt78) {
       loadTt78()
     }
-  }, [tab, detail?.invoice?.invoiceKind, tt78, loadTt78])
+  }, [tab, id, detail?.invoice?.id, detail?.invoice?.invoiceKind, tt78, loadTt78])
 
   const inv = detail?.invoice || null
   const partner = detail?.partner || null
