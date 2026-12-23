@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { api, fmtDate, fmtMoney } from '../api'
+import { api, fmtDate, fmtMoney, todayIso } from '../api'
 import { Drawer, ENTRY_STATUS_VI, Flash, Icon, Modal, PaginationBar, downloadCsv } from '../components/UiKit'
 import { useVinaPageExport } from '../vinacore-ui/components/VinaPageExportContext'
 
@@ -160,7 +160,7 @@ export function LedgerDrawer({ code, onClose }) {
 
 export function EntryForm({ onClose, onSaved }) {
   const [accounts, setAccounts] = useState([])
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10))
+  const [date, setDate] = useState(todayIso())
   const [desc, setDesc] = useState('')
   const [refNo, setRefNo] = useState('')
   const [saveAsDraft, setSaveAsDraft] = useState(true)
@@ -251,7 +251,7 @@ export function EntryForm({ onClose, onSaved }) {
 }
 
 export function SaleForm({ onClose, onSaved }) {
-  const [f, setF] = useState({ customer: '', netAmount: 10000000, vatAmount: 1000000, refNo: '' })
+  const [f, setF] = useState({ customer: '', netAmount: '', vatAmount: '', refNo: '' })
   const [err, setErr] = useState('')
   const [saving, setSaving] = useState(false)
   const up = (k, v) => setF({ ...f, [k]: v })

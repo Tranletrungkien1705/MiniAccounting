@@ -3,6 +3,7 @@ import './styles/vinacore-promax.css';
 import './styles/vinacore-blocks.css';
 import './smooth/vinaSmoothMotion.css';
 import './effects/vinaEffects.css';
+import './styles/vinacore-skin.css';
 import { installVinaSmoothRuntime } from './smooth/vinaSmoothRuntime.js';
 import { installVinaEffectsRuntime } from './effects/vinaEffectsStore.js';
 

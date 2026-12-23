@@ -502,9 +502,9 @@ public class ArDunningSchedule : IOrgOwned
     public string EscalationStage { get; set; } = "Nhắc lần 1 + VietQR";
     public string Channel { get; set; } = "Email Brevo + Zalo ZNS";
     public decimal RemainingAmount { get; set; }
-    public string BankBin { get; set; } = "970436";
-    public string BankAccountNo { get; set; } = "0011008899123";
-    public string BankAccountName { get; set; } = "CTY CP VINACORE ENTERPRISE";
+    public string BankBin { get; set; } = "";
+    public string BankAccountNo { get; set; } = "";
+    public string BankAccountName { get; set; } = "";
     public string VietQrUrl { get; set; } = "";
     public string VietQrPayload { get; set; } = "";
     public string Status { get; set; } = "Pending"; // Pending | Sent | Escalated | Paid
@@ -533,9 +533,9 @@ public class DunningPolicy : IOrgOwned
     public decimal MaxLateFeeRatePct { get; set; } = 10.0m;   // Trần tối đa 10% giá trị còn nợ
     public decimal LateFeeFlatVnd { get; set; }
     public bool IncludeVietQr { get; set; } = true;
-    public string BankBin { get; set; } = "970436";
-    public string BankAccountNo { get; set; } = "0011008899123";
-    public string BankAccountName { get; set; } = "CTY CP VINACORE ENTERPRISE";
+    public string BankBin { get; set; } = "";
+    public string BankAccountNo { get; set; } = "";
+    public string BankAccountName { get; set; } = "";
     public DateTime CreatedAt { get; set; } = DateTime.Now;
     public DateTime UpdatedAt { get; set; } = DateTime.Now;
 

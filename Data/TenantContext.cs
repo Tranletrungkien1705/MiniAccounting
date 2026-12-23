@@ -4,6 +4,8 @@ namespace MiniAccounting.Data;
 public interface ITenantContext
 {
     Guid OrgId { get; set; }
+    /// <summary>Tài khoản đăng nhập thật, ghi vào nhật ký kiểm toán cạnh vai trò người dùng tự chọn.</summary>
+    string? UserName { get; set; }
 }
 
 public sealed class TenantContext : ITenantContext
@@ -13,4 +15,5 @@ public sealed class TenantContext : ITenantContext
     public const string DefaultApiKey = "demo-accounting";
 
     public Guid OrgId { get; set; } = DefaultOrgId;
+    public string? UserName { get; set; }
 }

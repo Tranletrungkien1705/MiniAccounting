@@ -282,6 +282,10 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
         decimal running = opening;
         decimal sumRcpt = 0m, sumPay = 0m;
 
+        // Dòng tiền ghi rõ ngân hàng nào thì chỉ vào sổ ngân hàng đó; dòng không ghi thì thuộc tài khoản mặc định.
+        var fallbackId = (banks.FirstOrDefault(b => b.IsDefault && b.GlAccountCode.StartsWith(glPrefix)) ?? banks.FirstOrDefault(b => b.GlAccountCode.StartsWith(glPrefix)))?.Id ?? target.Id;
+        if (target.Id > 0) glLines.RemoveAll(l => (l.BankAccountId ?? fallbackId) != target.Id);
+
         foreach (var l in glLines)
         {
             if (l.JournalEntry.Date.Date < start)
@@ -336,14 +340,18 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
             var desc = r.Description?.Trim() ?? "";
             var amt = r.Inflow > 0 ? r.Inflow : r.Outflow;
 
-            var matchedInv = openInvoices.FirstOrDefault(i =>
-                desc.Contains(i.InvoiceNo, StringComparison.OrdinalIgnoreCase)
-                || (Math.Abs(i.RemainingAmount - amt) <= 2000m && i.RemainingAmount > 0));
+            // Chỉ "đã khớp" khi sổ cái đã có đúng số tiền này trên TK 112. Trùng hóa đơn mới là gợi ý, tiền chưa được ghi sổ.
             var matchedEntry = entries.FirstOrDefault(e =>
-                (!string.IsNullOrWhiteSpace(e.RefNo) && refNo.Equals(e.RefNo, StringComparison.OrdinalIgnoreCase))
-                || desc.Contains(e.EntryNo, StringComparison.OrdinalIgnoreCase));
+                ((!string.IsNullOrWhiteSpace(e.RefNo) && refNo.Equals(e.RefNo, StringComparison.OrdinalIgnoreCase))
+                    || desc.Contains(e.EntryNo, StringComparison.OrdinalIgnoreCase))
+                && e.Lines.Any(l => l.AccountCode.StartsWith("112") && (r.Inflow > 0 ? l.Debit : l.Credit) == amt));
+            var kind = r.Inflow > 0 ? "AR" : "AP";
+            var candidates = matchedEntry != null ? [] : openInvoices.Where(i => i.InvoiceKind == kind && i.RemainingAmount > 0).ToList();
+            var byAmount = candidates.Where(i => Math.Abs(i.RemainingAmount - amt) <= 2000m).ToList();
+            var matchedInv = candidates.OrderByDescending(i => i.InvoiceNo.Length).FirstOrDefault(i => desc.Contains(i.InvoiceNo, StringComparison.OrdinalIgnoreCase))
+                ?? (byAmount.Count == 1 ? byAmount[0] : null);
 
-            var status = (matchedInv != null || matchedEntry != null) ? "AutoMatched" : "Unmatched";
+            var status = matchedEntry != null ? "AutoMatched" : "Unmatched";
             if (status == "AutoMatched") matched++;
 
             db.BankStatementLines.Add(new BankStatementLine
@@ -374,21 +382,28 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
     {
         var line = await db.BankStatementLines.FirstOrDefaultAsync(l => l.Id == lineId)
             ?? throw new InvalidOperationException("Không tìm thấy dòng sao kê.");
-        if (line.MatchStatus is "AutoMatched" or "ManualMatched")
+        if (line.MatchStatus == "ManualMatched" || (line.MatchStatus == "AutoMatched" && line.MatchedEntryId.HasValue))
             return line;
 
         var amt = line.Inflow > 0 ? line.Inflow : line.Outflow;
+        invoiceId ??= line.MatchedInvoiceId;
+        await using var tx = db.Database.CurrentTransaction == null ? await db.Database.BeginTransactionAsync() : null;
         if (invoiceId is > 0)
         {
             var inv = await db.ArApInvoices.FirstOrDefaultAsync(i => i.Id == invoiceId.Value)
                 ?? throw new InvalidOperationException("Không tìm thấy hóa đơn để khớp.");
+            if (inv.InvoiceKind != (line.Inflow > 0 ? "AR" : "AP"))
+                throw new InvalidOperationException("Tiền vào chỉ khớp hóa đơn bán ra, tiền ra chỉ khớp hóa đơn mua vào.");
             var payAmt = Math.Min(amt, inv.RemainingAmount);
-            if (payAmt > 0)
+            if (payAmt <= 0)
+                throw new InvalidOperationException($"Hóa đơn {inv.InvoiceNo} đã thanh toán đủ. Hãy chọn hóa đơn khác.");
             {
                 var (_, alloc) = await acc.MatchPaymentAsync(inv.Id, payAmt, "BankTransfer", line.RefNo, line.TxnDate, actor, $"Khớp tự động sao kê {line.RefNo}");
                 line.MatchedInvoiceId = inv.Id;
                 line.MatchedEntryId = alloc.JournalEntryId;
                 line.PartnerId = inv.PartnerId;
+                if (amt > payAmt)
+                    await acc.PostAsync(AdvanceEntry(line.TxnDate, line.RefNo, inv, amt - payAmt, line.BankAccountId, actor));
             }
         }
         else
@@ -416,7 +431,32 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
         line.MatchStatus = "ManualMatched";
         await AddAuditAsync("MATCH_BANK_LINE", "BankStatementLine", line.RefNo, actor, $"Khớp dòng sao kê {line.RefNo} ({amt:N0}đ)");
         await db.SaveChangesAsync();
+        if (tx != null) await tx.CommitAsync();
         return line;
+    }
+
+    /// <summary>Phần tiền vượt công nợ: vẫn phải vào sổ (khách ứng trước 131 / trả trước NCC 331), nếu không TK 112 lệch ngân hàng.</summary>
+    private static JournalEntry AdvanceEntry(DateTime date, string refNo, ArApInvoice inv, decimal extra, int? bankId, string actor)
+    {
+        var receipt = inv.InvoiceKind == "AR";
+        var cash = new JournalLine { AccountCode = "112", BankAccountId = bankId > 0 ? bankId : null, Note = refNo };
+        var partner = new JournalLine { AccountCode = receipt ? "131" : "331", PartnerId = inv.PartnerId, Note = $"{(receipt ? "Khách ứng trước" : "Trả trước NCC")}, chuyển thừa so với {inv.InvoiceNo}" };
+        if (receipt) { cash.Debit = extra; partner.Credit = extra; } else { cash.Credit = extra; partner.Debit = extra; }
+        return new JournalEntry
+        {
+            Date = date, Description = $"Tiền chuyển thừa {inv.InvoiceNo} — {inv.PartnerName}", RefNo = refNo,
+            CreatedBy = actor, EntryType = "Payment", Status = "Posted", Lines = [cash, partner]
+        };
+    }
+
+    /// <summary>Khoảng ngày của kỳ yyyy-MM; mã kỳ lạ thì báo lỗi thay vì âm thầm dùng ngày hôm nay.</summary>
+    private async Task<(DateTime From, DateTime To, int? PeriodId)> PeriodRangeAsync(string code)
+    {
+        var p = await db.FiscalPeriods.AsNoTracking().FirstOrDefaultAsync(x => x.PeriodCode == code);
+        if (p != null) return (p.StartDate.Date, p.EndDate.Date, p.Id);
+        if (!DateTime.TryParseExact(code, "yyyy-MM", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var m))
+            throw new InvalidOperationException($"Mã kỳ '{code}' không hợp lệ (dạng yyyy-MM).");
+        return (m, m.AddMonths(1).AddDays(-1), null);
     }
 
     // ==================== 2. Fixed Assets TSCĐ & Depreciation TT45 ====================
@@ -444,6 +484,8 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
             throw new InvalidOperationException("Mã tài sản và Tên tài sản là bắt buộc.");
         if (input.OriginalCost <= 0 || input.UsefulLifeMonths <= 0)
             throw new InvalidOperationException("Nguyên giá và Số tháng khấu hao phải lớn hơn 0.");
+        if (input.ResidualValue < 0 || input.ResidualValue >= input.OriginalCost)
+            throw new InvalidOperationException("Giá trị thu hồi phải từ 0 và nhỏ hơn nguyên giá.");
 
         var code = input.AssetCode.Trim().ToUpperInvariant();
         var monthly = Math.Round((input.OriginalCost - input.ResidualValue) / input.UsefulLifeMonths, 0);
@@ -454,6 +496,10 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
         {
             var row = await db.FixedAssets.FirstOrDefaultAsync(a => a.Id == input.Id)
                 ?? throw new InvalidOperationException("Không tìm thấy thẻ TSCĐ.");
+            if (row.Status == "Disposed")
+                throw new InvalidOperationException($"Tài sản {row.AssetCode} đã thanh lý, không sửa được.");
+            if (input.Status == "Disposed")
+                throw new InvalidOperationException("Hãy dùng nút Thanh lý để có bút toán ghi giảm tài sản.");
             row.AssetCode = code;
             row.AssetName = input.AssetName.Trim();
             row.AssetGroup = string.IsNullOrWhiteSpace(input.AssetGroup) ? row.AssetGroup : input.AssetGroup;
@@ -513,6 +559,7 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
         if (asset.Status == "Disposed")
             throw new InvalidOperationException($"Tài sản {asset.AssetCode} đã được thanh lý trước đó.");
 
+        if (proceeds < 0) throw new InvalidOperationException("Tiền thu thanh lý không được âm.");
         var dt = disposeDate?.Date ?? DateTime.Today;
         var nbv = Math.Max(0m, asset.OriginalCost - asset.AccumulatedDep);
         var entry = new JournalEntry
@@ -557,23 +604,21 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
         if (await db.DepreciationRuns.AnyAsync(r => r.PeriodCode == code))
             throw new InvalidOperationException($"Kỳ {code} đã chạy khấu hao TSCĐ & phân bổ 242 trước đó (Idempotent).");
 
-        var assets = await db.FixedAssets.Where(a => a.Status == "InUse" && a.NetBookValue > 0).OrderBy(a => a.AssetCode).ToListAsync();
+        var (_, postDate, periodId) = await PeriodRangeAsync(code);
+        var assets = await db.FixedAssets.Where(a => a.Status == "InUse" && a.NetBookValue > a.ResidualValue && a.StartDepDate <= postDate).OrderBy(a => a.AssetCode).ToListAsync();
         if (assets.Count == 0)
             throw new InvalidOperationException("Không có TSCĐ / CCDC nào đang sử dụng còn giá trị khấu hao.");
-
-        var period = await db.FiscalPeriods.FirstOrDefaultAsync(p => p.PeriodCode == code);
-        var postDate = period?.EndDate ?? DateTime.Today;
 
         var runLines = new List<DepreciationRunLine>();
         var journalLines = new List<JournalLine>();
 
         foreach (var a in assets)
         {
-            var dep = Math.Min(a.MonthlyDepreciation, a.NetBookValue);
+            var dep = Math.Min(a.MonthlyDepreciation, a.NetBookValue - a.ResidualValue);
             if (dep <= 0) continue;
             a.AccumulatedDep += dep;
             a.NetBookValue = Math.Max(0m, a.OriginalCost - a.AccumulatedDep);
-            if (a.NetBookValue == 0m) a.Status = "FullyDepreciated";
+            if (a.NetBookValue <= a.ResidualValue) a.Status = "FullyDepreciated";
 
             runLines.Add(new DepreciationRunLine
             {
@@ -612,7 +657,7 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
             CreatedBy = string.IsNullOrWhiteSpace(actor) ? "chief_acc" : actor.Trim(),
             EntryType = "Depreciation",
             Status = "Posted",
-            FiscalPeriodId = period?.Id,
+            FiscalPeriodId = periodId,
             Lines = groupedLines
         };
 
@@ -620,7 +665,7 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
         var run = new DepreciationRun
         {
             PeriodCode = code,
-            FiscalPeriodId = period?.Id,
+            FiscalPeriodId = periodId,
             RunDate = DateTime.Today,
             AssetCount = runLines.Count,
             TotalDepreciation = runLines.Sum(l => l.DepAmount),
@@ -768,16 +813,16 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
             lines.Add(new JournalLine { AccountCode = "413", Credit = netLoss, Note = $"Kết chuyển lỗ chênh lệch tỷ giá {code}" });
         }
 
-        var period = await db.FiscalPeriods.FirstOrDefaultAsync(p => p.PeriodCode == code);
+        var (_, postDate, periodId) = await PeriodRangeAsync(code);
         var entry = new JournalEntry
         {
-            Date = period?.EndDate ?? DateTime.Today,
+            Date = postDate,
             Description = $"Đánh giá lại khoản mục tiền tệ ngoại tệ cuối kỳ {code} qua TK 413 → 515/635",
             RefNo = refNo,
             CreatedBy = string.IsNullOrWhiteSpace(actor) ? "chief_acc" : actor.Trim(),
             EntryType = "FxRevaluation",
             Status = "Posted",
-            FiscalPeriodId = period?.Id,
+            FiscalPeriodId = periodId,
             Lines = lines
         };
         await acc.PostAsync(entry);
@@ -803,10 +848,14 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
         var start = (from ?? DateTime.Today.AddDays(-60)).Date;
         var end = (to ?? DateTime.Today).Date;
         var centers = await db.CostCenters.AsNoTracking().OrderBy(c => c.Code).ToListAsync();
-        var invoices = await db.ArApInvoices.AsNoTracking().Where(i => i.InvoiceDate >= start && i.InvoiceDate <= end && i.Status != "Cancelled").ToListAsync();
+        var invoices = await db.ArApInvoices.AsNoTracking().Where(i => i.InvoiceDate >= start && i.InvoiceDate <= end && i.Status != "Cancelled" && i.Status != "Draft").ToListAsync();
         var lines = (await db.JournalLines.AsNoTracking().Include(l => l.JournalEntry)
             .Where(l => l.JournalEntry.Date >= start && l.JournalEntry.Date <= end)
             .ToListAsync()).Where(l => IsEffective(l.JournalEntry)).ToList();
+        var closing = lines.Where(l => l.AccountCode.StartsWith("911")).Select(l => l.JournalEntryId).ToHashSet();
+        lines.RemoveAll(l => closing.Contains(l.JournalEntryId));
+        // Ngân sách lưu theo tháng: xem 60 ngày thì hạn mức phải là 2 tháng, nếu không báo vượt sai.
+        var months = Math.Max(1m, Math.Round(((end - start).Days + 1) / 30m, 1));
 
         // Map unlinked journal lines intelligently by keyword/account when CostCenterId is null so rich enterprise data displays accurately
         string InferCenterCode(JournalLine l)
@@ -836,7 +885,7 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
             var sell = ccLines.Where(l => l.AccountCode.StartsWith("641")).Sum(l => l.Debit - l.Credit);
             var admin = ccLines.Where(l => l.AccountCode.StartsWith("642")).Sum(l => l.Debit - l.Credit);
             var actualSpend = sell + admin;
-            var budget = cc.MonthlyBudget;
+            var budget = Math.Round(cc.MonthlyBudget * months, 0);
             var usedPct = budget > 0 ? Math.Round(actualSpend * 100m / budget, 1) : 0m;
             var net = rev - cogs - actualSpend;
             var marginPct = rev > 0 ? Math.Round(net * 100m / rev, 1) : 0m;
@@ -1001,11 +1050,12 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
     {
         var form = string.IsNullOrWhiteSpace(formCode) ? "01/GTGT" : formCode.Trim();
         var pCode = string.IsNullOrWhiteSpace(periodCode) ? DateTime.Today.ToString("yyyy-MM") : periodCode.Trim();
-        var period = await db.FiscalPeriods.FirstOrDefaultAsync(p => p.PeriodCode == pCode);
-        var from = period?.StartDate ?? DateTime.Today.AddDays(-60);
-        var to = period?.EndDate ?? DateTime.Today;
+        var (from, to, _) = await PeriodRangeAsync(pCode);
+        if (carryPrev22 < 0) throw new InvalidOperationException("Thuế kỳ trước chuyển sang [22] không được âm.");
 
         var ws = await acc.GetVatWorksheetAsync(from, to);
+        ws.OutputLines.RemoveAll(x => x.Status == "Draft");
+        ws.InputLines.RemoveAll(x => x.Status == "Draft");
         var outTaxable = ws.OutputLines.Sum(x => x.Subtotal);
         var outVat = ws.OutputVatGl > 0 ? ws.OutputVatGl : ws.OutputVatInvoices;
         var inTaxable = ws.InputLines.Sum(x => x.Subtotal);
@@ -1049,6 +1099,8 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
     {
         var decl = await db.TaxDeclarations.FirstOrDefaultAsync(d => d.Id == id)
             ?? throw new InvalidOperationException("Không tìm thấy tờ khai thuế.");
+        if (decl.Status == "Submitted")
+            throw new InvalidOperationException($"Tờ khai {decl.DeclarationNo} đã nộp lúc {decl.SubmittedAt:dd/MM/yyyy HH:mm}.");
         decl.Status = "Submitted";
         decl.SubmittedAt = DateTime.Now;
         await AddAuditAsync("SUBMIT_TAX_DECL", "TaxDeclaration", decl.DeclarationNo, actor, $"Nộp tờ khai {decl.FormCode} kỳ {decl.PeriodCode}");
@@ -1180,7 +1232,7 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
         {
             new("CTRL-131", "Đối soát Sổ cái TK 131 ↔ Công nợ Phải thu AR", glAr, arAging.TotalRemaining, glAr - arAging.TotalRemaining, glAr == arAging.TotalRemaining ? "Khớp" : "Cần rà soát chênh lịch sử", "Bao gồm các bút toán bán lẻ trực tiếp chưa tách hóa đơn"),
             new("CTRL-331", "Đối soát Sổ cái TK 331 ↔ Công nợ Phải trả AP", glAp, apAging.TotalRemaining, glAp - apAging.TotalRemaining, glAp == apAging.TotalRemaining ? "Khớp" : "Cần rà soát", "Đối chiếu tờ khai NK & HĐ đầu vào"),
-            new("CTRL-111-112", "Kiểm soát Quỹ 111 + Ngân hàng 112", glCash, glCash, 0m, "Khớp 100%", $"Số dư sổ cái khớp tổng quỹ ({bankOpen:N0}đ đầu kỳ + PS)"),
+            new("CTRL-111-112", "Kiểm soát Quỹ 111 + Ngân hàng 112", glCash, glCash, 0m, "Chưa có số kiểm kê", $"Chỉ là số dư sổ cái. Số đầu kỳ khai trên tài khoản ngân hàng: {bankOpen:N0}đ"),
             new("CTRL-TT78", "Đối soát HĐĐT TT78 Đã cấp mã CQT ↔ TK 511 + 3331", glSales, tt78Total, glSales - tt78Total, tt78Total > 0 ? "Đang đồng bộ" : "Chờ phát hành", $"{invs.Count} hóa đơn đã có mã CQT Hilo")
         };
 
@@ -1367,7 +1419,7 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
 
             extractedCode ??= code;
             var inv = openArInvoices.FirstOrDefault(i => i.InvoiceNo.Equals(code, StringComparison.OrdinalIgnoreCase))
-                ?? openArInvoices.FirstOrDefault(i => code.Contains(i.InvoiceNo, StringComparison.OrdinalIgnoreCase) || i.InvoiceNo.Contains(code, StringComparison.OrdinalIgnoreCase));
+                ?? OnlyOne(openArInvoices.Where(i => code.Contains(i.InvoiceNo, StringComparison.OrdinalIgnoreCase) || i.InvoiceNo.Contains(code, StringComparison.OrdinalIgnoreCase)));
 
             if (inv != null)
             {
@@ -1439,6 +1491,7 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
             : matchedRule.DebitAccountCode.Trim();
         var creditAcc = string.IsNullOrWhiteSpace(matchedRule.CreditAccountCode) ? "131" : matchedRule.CreditAccountCode.Trim();
 
+        await using var tx = db.Database.CurrentTransaction == null ? await db.Database.BeginTransactionAsync() : null;
         var allocSeq = await db.PaymentAllocations.CountAsync() + 1;
         var allocNo = $"PT-{txnDate:yyMM}-{allocSeq:D4}";
         var noteText = $"Gạch nợ tự động VietQR [{matchedRule.RuleCode}] — {matchedInvoice.InvoiceNo} ({refNo})";
@@ -1480,6 +1533,9 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
             var draft = await acc.CreateDraftAsync(je, submitForApproval: true);
             jeId = draft.Id;
         }
+
+        if (req.Amount > clearAmount)
+            await acc.PostAsync(AdvanceEntry(txnDate, refNo, matchedInvoice, req.Amount - clearAmount, bank?.Id, effectiveActor));
 
         matchedInvoice.PaidAmount += clearAmount;
         matchedInvoice.Status = matchedInvoice.PaidAmount >= matchedInvoice.TotalAmount ? "Paid" : "PartiallyPaid";
@@ -1548,6 +1604,7 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
         await AddAuditAsync("WEBHOOK_AUTO_CLEAR", "ArApInvoice", matchedInvoice.InvoiceNo, effectiveActor,
             $"Khớp tự động {refNo} ({clearAmount:N0}đ) theo rule {matchedRule.RuleCode} -> {allocNo} / {je.EntryNo}");
         await db.SaveChangesAsync();
+        if (tx != null) await tx.CommitAsync();
 
         return new BankAutoClearResult(
             Matched: true,
@@ -1568,6 +1625,13 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
             BankStatementLineId: bankLine.Id,
             Status: matchedInvoice.Status,
             Message: $"Đã tự động gạch nợ {matchedInvoice.InvoiceNo} ({clearAmount:N0}đ) và sinh Phiếu thu {je.EntryNo} ({debitAcc}/{creditAcc}).");
+    }
+
+    /// <summary>Mã gần giống chỉ được dùng khi trỏ về đúng một hóa đơn; hai ứng viên trở lên thì để người xử lý.</summary>
+    private static ArApInvoice? OnlyOne(IEnumerable<ArApInvoice> found)
+    {
+        var two = found.Take(2).ToList();
+        return two.Count == 1 ? two[0] : null;
     }
 
     private async Task<BankAccount?> ResolveBankAccountAsync(int? bankAccountId, string? bankCode, string? accountNumber)
@@ -1650,9 +1714,11 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
         await SyncOpenArInvoicesToDunningSchedulesAsync(req.BankAccountId);
 
         var bank = await ResolveBankAccountAsync(req.BankAccountId, null, null);
-        var bin = string.IsNullOrWhiteSpace(bank?.VietQrBin) ? "970436" : bank!.VietQrBin!;
-        var accNo = string.IsNullOrWhiteSpace(bank?.AccountNumber) ? "0011008899123" : bank!.AccountNumber;
-        var accName = string.IsNullOrWhiteSpace(bank?.AccountHolder) ? "CTY CP VINACORE ENTERPRISE" : bank!.AccountHolder;
+        if (string.IsNullOrWhiteSpace(bank?.AccountNumber) || string.IsNullOrWhiteSpace(bank.VietQrBin))
+            throw new InvalidOperationException("Chưa khai tài khoản ngân hàng nhận tiền (kèm mã BIN VietQR), không thể gửi mã VietQR cho khách.");
+        var bin = bank?.VietQrBin ?? "";
+        var accNo = bank?.AccountNumber ?? "";
+        var accName = bank?.AccountHolder ?? "";
         var channel = string.IsNullOrWhiteSpace(req.Channel) ? "Email Brevo + Zalo ZNS" : req.Channel.Trim();
         var effectiveActor = string.IsNullOrWhiteSpace(req.Actor) ? actor : req.Actor.Trim();
 
@@ -1739,9 +1805,9 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
     private async Task SyncOpenArInvoicesToDunningSchedulesAsync(int? bankAccountId = null)
     {
         var bank = await ResolveBankAccountAsync(bankAccountId, null, null);
-        var bin = string.IsNullOrWhiteSpace(bank?.VietQrBin) ? "970436" : bank!.VietQrBin!;
-        var accNo = string.IsNullOrWhiteSpace(bank?.AccountNumber) ? "0011008899123" : bank!.AccountNumber;
-        var accName = string.IsNullOrWhiteSpace(bank?.AccountHolder) ? "CTY CP VINACORE ENTERPRISE" : bank!.AccountHolder;
+        var bin = bank?.VietQrBin ?? "";
+        var accNo = bank?.AccountNumber ?? "";
+        var accName = bank?.AccountHolder ?? "";
 
         var invoices = await db.ArApInvoices.AsNoTracking()
             .Where(i => i.InvoiceKind == "AR" && i.Status != "Draft" && i.Status != "Cancelled")
@@ -1778,8 +1844,8 @@ public class EnterpriseModulesService(AppDbContext db, IAccountingService acc) :
                     PartnerId = inv.PartnerId,
                     PartnerCode = inv.PartnerCode,
                     PartnerName = inv.PartnerName,
-                    ContactEmail = partner?.Email ?? "ketoan@doitac.vn",
-                    ContactPhone = partner?.Phone ?? "0909112233",
+                    ContactEmail = partner?.Email ?? "",
+                    ContactPhone = partner?.Phone ?? "",
                     DueDate = inv.DueDate,
                     DaysOverdue = days,
                     AgingBucket = bucket,
@@ -1847,18 +1913,20 @@ public static class VietQrPayloadHelper
 {
     public static string BuildVietQrImageUrl(string bankBin, string accountNo, decimal amount, string addInfo, string accountName)
     {
-        var bin = string.IsNullOrWhiteSpace(bankBin) ? "970436" : bankBin.Trim();
-        var acc = string.IsNullOrWhiteSpace(accountNo) ? "0011008899123" : accountNo.Trim();
+        if (string.IsNullOrWhiteSpace(bankBin) || string.IsNullOrWhiteSpace(accountNo)) return "";
+        var bin = bankBin.Trim();
+        var acc = accountNo.Trim();
         var amt = Math.Max(0, (long)Math.Round(amount, 0, MidpointRounding.AwayFromZero));
         var infoEsc = Uri.EscapeDataString(addInfo.Trim());
-        var nameEsc = Uri.EscapeDataString(string.IsNullOrWhiteSpace(accountName) ? "CTY CP VINACORE ENTERPRISE" : accountName.Trim());
+        var nameEsc = Uri.EscapeDataString((accountName ?? "").Trim());
         return $"https://img.vietqr.io/image/{bin}-{acc}-compact2.png?amount={amt}&addInfo={infoEsc}&accountName={nameEsc}";
     }
 
     public static string BuildEmvCoPayload(string bankBin, string accountNumber, long amountVnd, string txnRef, string? merchantName = null)
     {
-        var bin = string.IsNullOrWhiteSpace(bankBin) ? "970436" : bankBin.Trim();
-        var acct = string.IsNullOrWhiteSpace(accountNumber) ? "0011008899123" : accountNumber.Trim();
+        if (string.IsNullOrWhiteSpace(bankBin) || string.IsNullOrWhiteSpace(accountNumber)) return "";
+        var bin = bankBin.Trim();
+        var acct = accountNumber.Trim();
         var bankInfo = Tlv("00", bin) + Tlv("01", acct);
         var tag38 = Tlv("00", "A000000727") + Tlv("01", bankInfo) + Tlv("02", "QRIBFTTA");
         var cleanRef = new string((txnRef ?? "").Where(c => char.IsLetterOrDigit(c) || c == '-' || c == '_').ToArray());

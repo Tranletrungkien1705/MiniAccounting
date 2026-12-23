@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { api, fmtDate, fmtMoney } from '../api'
+import { api, fmtDate, fmtMoney, todayIso } from '../api'
 import { ENTRY_STATUS_VI, Flash, Icon } from '../components/UiKit'
 import { openVinaPdfPreview } from '../vinacore-ui/components/VinaTopbarHub'
 import { useVinaPageExport } from '../vinacore-ui/components/VinaPageExportContext'
@@ -58,26 +58,27 @@ export function JournalDetailPage({ onChanged }) {
 
   // Creation form state (/journal/new)
   const [form, setForm] = useState({
-    date: new Date().toISOString().slice(0, 10),
+    date: todayIso(),
     entryType: 'Standard',
     refNo: '',
     createdBy: 'general_acc',
     description: ''
   })
   const [draftLines, setDraftLines] = useState([
-    { ...EMPTY_LINE(), accountCode: '642', debit: 5000000, note: 'Chi phí quản lý doanh nghiệp' },
-    { ...EMPTY_LINE(), accountCode: '112', credit: 5000000, note: 'Thanh toán chuyển khoản ngân hàng' }
+    { ...EMPTY_LINE(), accountCode: '642', debit: '', note: '' },
+    { ...EMPTY_LINE(), accountCode: '112', credit: '', note: '' }
   ])
 
+  const lookupFailed = (e) => setMsg({ ok: false, text: `Chưa tải đủ danh mục: ${e.message}` })
   useEffect(() => {
     Promise.all([
-      api.accounts().then(r => setAccounts(r.data || [])).catch(() => {}),
-      api.partners({ page: 1, pageSize: 50 }).then(r => setPartners(r.data?.items || [])).catch(() => {}),
-      api.costCenters({ page: 1, pageSize: 50 }).then(r => setCostCenters(r.data?.items || [])).catch(() => {}),
-      api.bankAccounts({ page: 1, pageSize: 50 }).then(r => setBankAccounts(r.data?.items || [])).catch(() => {}),
-      api.taxCodes({ page: 1, pageSize: 50 }).then(r => setTaxCodes(r.data?.items || [])).catch(() => {}),
-      api.currencies({ page: 1, pageSize: 50 }).then(r => setCurrencies(r.data?.items || [])).catch(() => {}),
-      api.fiscalPeriods({ page: 1, pageSize: 50 }).then(r => setPeriods(r.data?.items || [])).catch(() => {})
+      api.accounts().then(r => setAccounts(r.data || [])).catch(lookupFailed),
+      api.partners({ page: 1, pageSize: 500 }).then(r => setPartners(r.data?.items || [])).catch(lookupFailed),
+      api.costCenters({ page: 1, pageSize: 500 }).then(r => setCostCenters(r.data?.items || [])).catch(lookupFailed),
+      api.bankAccounts({ page: 1, pageSize: 500 }).then(r => setBankAccounts(r.data?.items || [])).catch(lookupFailed),
+      api.taxCodes({ page: 1, pageSize: 500 }).then(r => setTaxCodes(r.data?.items || [])).catch(lookupFailed),
+      api.currencies({ page: 1, pageSize: 500 }).then(r => setCurrencies(r.data?.items || [])).catch(lookupFailed),
+      api.fiscalPeriods({ page: 1, pageSize: 500 }).then(r => setPeriods(r.data?.items || [])).catch(lookupFailed)
     ])
   }, [])
 
@@ -216,6 +217,10 @@ export function JournalDetailPage({ onChanged }) {
   }
 
   const handleSaveNew = async (mode) => {
+    if (draftLines.some(l => l.currencyCode && l.currencyCode !== 'VND' && !(Number(l.exchangeRate) > 0))) {
+      setMsg({ ok: false, text: 'Dòng ngoại tệ cần tỷ giá lớn hơn 0.' })
+      return
+    }
     setBusy(true)
     setMsg(null)
     try {
@@ -238,7 +243,7 @@ export function JournalDetailPage({ onChanged }) {
             bankAccountId: l.bankAccountId ? Number(l.bankAccountId) : null,
             taxCode: l.taxCode || null,
             currencyCode: l.currencyCode || 'VND',
-            exchangeRate: Number(l.exchangeRate) || 1,
+            exchangeRate: Number(l.exchangeRate) || 1, // VND để trống tỷ giá là 1; ngoại tệ đã chặn ở trên
             dueDate: l.dueDate || null,
             note: l.note || null
           }))

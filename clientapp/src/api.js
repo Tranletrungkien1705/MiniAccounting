@@ -274,4 +274,6 @@ export const api = {
 }
 
 export const fmtMoney = (n) => (Number(n ?? 0)).toLocaleString('vi-VN') + 'đ'
+/** Ngày hôm nay theo giờ máy (toISOString lùi một ngày trước 7 giờ sáng ở Việt Nam). */
+export const todayIso = () => new Date().toLocaleDateString('sv-SE')
 export const fmtDate = (s) => s ? new Date(s).toLocaleDateString('vi-VN') : '—'

@@ -31,12 +31,13 @@ export function AccountLedgerPage() {
   const [partners, setPartners] = useState([])
   const [costCenters, setCostCenters] = useState([])
 
+  const lookupFailed = (e) => setErr(`Chưa tải đủ danh mục: ${e.message}`)
   useEffect(() => {
     Promise.all([
-      api.accounts().then(r => setAccounts(r.data || [])).catch(() => {}),
-      api.fiscalPeriods({ page: 1, pageSize: 50 }).then(r => setPeriods(r.data?.items || [])).catch(() => {}),
-      api.partners({ page: 1, pageSize: 50 }).then(r => setPartners(r.data?.items || [])).catch(() => {}),
-      api.costCenters({ page: 1, pageSize: 50 }).then(r => setCostCenters(r.data?.items || [])).catch(() => {})
+      api.accounts().then(r => setAccounts(r.data || [])).catch(lookupFailed),
+      api.fiscalPeriods({ page: 1, pageSize: 500 }).then(r => setPeriods(r.data?.items || [])).catch(lookupFailed),
+      api.partners({ page: 1, pageSize: 500 }).then(r => setPartners(r.data?.items || [])).catch(lookupFailed),
+      api.costCenters({ page: 1, pageSize: 500 }).then(r => setCostCenters(r.data?.items || [])).catch(lookupFailed)
     ])
   }, [])
 

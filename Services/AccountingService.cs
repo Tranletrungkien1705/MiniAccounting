@@ -251,6 +251,13 @@ public class AccountingService : IAccountingService
     private static bool IsEffectiveInGl(JournalEntry e)
         => string.IsNullOrEmpty(e.Status) || e.Status is "Posted" or "Reversed";
 
+    /// <summary>Bỏ bút toán kết chuyển 911 (và bút toán đảo của nó), nếu không doanh thu/chi phí của kỳ đã kết chuyển về 0.</summary>
+    private static List<JournalLine> WithoutClosing(List<JournalLine> lines)
+    {
+        var closing = lines.Where(l => l.AccountCode.StartsWith("911")).Select(l => l.JournalEntryId).ToHashSet();
+        return lines.Where(l => !closing.Contains(l.JournalEntryId)).ToList();
+    }
+
     public Task<Org?> GetCurrentOrgAsync()
     {
         return db.Orgs.FirstOrDefaultAsync(o => o.Id == tenant.OrgId);
@@ -406,6 +413,11 @@ public class AccountingService : IAccountingService
 
     private async Task ValidateJournalEntryAsync(JournalEntry entry, bool allowSoftLocked = false)
     {
+        entry.Date = entry.Date.Date; // sổ ghi theo ngày; giữ giờ sẽ làm rơi chứng từ của ngày cuối kỳ khỏi báo cáo
+        if (entry.Lines.Any(l => l.Debit < 0 || l.Credit < 0))
+            throw new InvalidOperationException("Số tiền Nợ/Có không được âm. Hãy ghi vào bên đối ứng.");
+        if (entry.Lines.Any(l => l.Debit > 0 && l.Credit > 0))
+            throw new InvalidOperationException("Mỗi dòng định khoản chỉ được ghi một bên Nợ hoặc Có.");
         entry.Lines = entry.Lines.Where(l => l.Debit > 0 || l.Credit > 0).ToList();
         if (entry.Lines.Count < 2)
             throw new InvalidOperationException("Bút toán cần ít nhất 2 dòng định khoản.");
@@ -428,15 +440,14 @@ public class AccountingService : IAccountingService
 
         // Kiểm tra khóa sổ kỳ kế toán
         var d = entry.Date.Date;
-        var matchedPeriod = await db.FiscalPeriods.FirstOrDefaultAsync(p => p.StartDate <= d && p.EndDate >= d);
-        if (matchedPeriod != null)
-        {
-            if (matchedPeriod.Status == "HardLocked")
-                throw new InvalidOperationException($"Kỳ kế toán {matchedPeriod.PeriodCode} đã khóa cứng (HardLocked), không thể ghi sổ hoặc chỉnh sửa ngày {d:dd/MM/yyyy}.");
-            if (matchedPeriod.Status == "SoftLocked" && !allowSoftLocked)
-                throw new InvalidOperationException($"Kỳ kế toán {matchedPeriod.PeriodCode} đang khóa mềm (SoftLocked), chỉ Kế toán trưởng mới được duyệt điều chỉnh/kết chuyển.");
-            entry.FiscalPeriodId = matchedPeriod.Id;
-        }
+        // Kỳ tháng, quý, năm có thể chồng nhau: chỉ cần một kỳ khóa là không được ghi.
+        var periods = await db.FiscalPeriods.AsNoTracking().Where(p => p.StartDate <= d && p.EndDate >= d).ToListAsync();
+        if (periods.FirstOrDefault(p => p.Status == "HardLocked") is { } hard)
+            throw new InvalidOperationException($"Kỳ kế toán {hard.PeriodCode} đã khóa cứng (HardLocked), không thể ghi sổ hoặc chỉnh sửa ngày {d:dd/MM/yyyy}.");
+        if (!allowSoftLocked && periods.FirstOrDefault(p => p.Status == "SoftLocked") is { } soft)
+            throw new InvalidOperationException($"Kỳ kế toán {soft.PeriodCode} đang khóa mềm (SoftLocked), chỉ Kế toán trưởng mới được duyệt điều chỉnh/kết chuyển.");
+        if (periods.Count > 0)
+            entry.FiscalPeriodId = periods.OrderBy(p => p.EndDate - p.StartDate).First().Id;
     }
 
     private async Task<string> NextEntryNoAsync(DateTime date)
@@ -545,14 +556,23 @@ public class AccountingService : IAccountingService
             throw new InvalidOperationException($"Chỉ bút toán đã ghi sổ (Posted) mới được lập bút toán đảo (hiện tại: {orig.Status}).");
 
         var d = orig.Date.Date;
-        var period = await db.FiscalPeriods.FirstOrDefaultAsync(p => p.StartDate <= d && p.EndDate >= d);
-        if (period is { Status: "HardLocked" })
+        var period = await db.FiscalPeriods.FirstOrDefaultAsync(p => p.StartDate <= d && p.EndDate >= d && p.Status == "HardLocked");
+        if (period != null)
             throw new InvalidOperationException($"Kỳ kế toán {period.PeriodCode} đã khóa cứng (HardLocked), không thể đảo chứng từ trong kỳ này.");
 
+        // Bút toán đảo phải kéo theo công nợ chi tiết, nếu không hóa đơn vẫn "đã thu" trong khi sổ cái đã đảo.
+        var allocs = await db.PaymentAllocations.Where(a => a.JournalEntryId == orig.Id && a.Amount > 0).ToListAsync();
+        var issued = await db.ArApInvoices.Where(i => i.JournalEntryId == orig.Id).ToListAsync();
+        if (issued.FirstOrDefault(i => i.PaidAmount > 0) is { } paid)
+            throw new InvalidOperationException($"Hóa đơn {paid.InvoiceNo} đã có thanh toán {paid.PaidAmount:N0}đ. Hãy đảo phiếu thu/chi trước khi đảo bút toán phát hành.");
+
         var revDate = DateTime.Today;
-        var revPeriod = await db.FiscalPeriods.FirstOrDefaultAsync(p => p.StartDate <= revDate && p.EndDate >= revDate);
-        if (revPeriod is { Status: "HardLocked" })
-            revDate = orig.Date;
+        var revPeriods = await db.FiscalPeriods.AsNoTracking().Where(p => p.StartDate <= revDate && p.EndDate >= revDate).ToListAsync();
+        if (revPeriods.Any(p => p.Status == "HardLocked"))
+        {
+            revDate = d;
+            revPeriods = await db.FiscalPeriods.AsNoTracking().Where(p => p.StartDate <= revDate && p.EndDate >= revDate).ToListAsync();
+        }
 
         var reversal = new JournalEntry
         {
@@ -568,7 +588,7 @@ public class AccountingService : IAccountingService
             EntryType = "Reversal",
             Status = "Posted",
             ReversalOfEntryId = orig.Id,
-            FiscalPeriodId = period?.Id,
+            FiscalPeriodId = revPeriods.OrderBy(p => p.EndDate - p.StartDate).FirstOrDefault()?.Id,
             Lines = orig.Lines.Select(l => new JournalLine
             {
                 OrgId = orig.OrgId,
@@ -586,14 +606,37 @@ public class AccountingService : IAccountingService
             }).ToList()
         };
 
+        await using var tx = db.Database.CurrentTransaction == null ? await db.Database.BeginTransactionAsync() : null;
         db.JournalEntries.Add(reversal);
         await db.SaveChangesAsync();
 
         orig.Status = "Reversed";
         orig.ReversedByEntryId = reversal.Id;
+        foreach (var inv in issued) inv.Status = "Cancelled";
+        foreach (var a in allocs)
+        {
+            var inv = await db.ArApInvoices.FirstOrDefaultAsync(i => i.Id == a.InvoiceId);
+            if (inv != null)
+            {
+                inv.PaidAmount = Math.Max(0m, inv.PaidAmount - a.Amount);
+                inv.Status = inv.PaidAmount <= 0 ? "Issued" : inv.RemainingAmount > 0 ? "PartiallyPaid" : "Paid";
+            }
+            db.PaymentAllocations.Add(new PaymentAllocation
+            {
+                AllocationNo = $"{a.AllocationNo}-DAO", PaymentDate = revDate, InvoiceId = a.InvoiceId, InvoiceNo = a.InvoiceNo,
+                PartnerId = a.PartnerId, PaymentKind = a.PaymentKind, Amount = -a.Amount, PaymentMethod = a.PaymentMethod,
+                BankRef = a.BankRef, JournalEntryId = reversal.Id, Notes = $"Đảo {a.AllocationNo}"
+            });
+        }
+        foreach (var b in await db.BankStatementLines.Where(b => b.MatchedEntryId == orig.Id).ToListAsync())
+        {
+            b.MatchStatus = "Unmatched";
+            b.MatchedEntryId = null;
+        }
         await AddAuditAsync("REVERSE_ENTRY", "JournalEntry", orig.EntryNo, reversal.CreatedBy,
             $"Đảo chứng từ {orig.EntryNo} bằng {reversal.EntryNo}. Lý do: {reason ?? "Điều chỉnh sai sót"}");
         await db.SaveChangesAsync();
+        if (tx != null) await tx.CommitAsync();
         return reversal;
     }
 
@@ -705,7 +748,7 @@ public class AccountingService : IAccountingService
     public async Task<(decimal revenue, decimal expense, decimal cash, decimal receivable, int entries)> DashboardAsync()
     {
         var allLines = await db.JournalLines.AsNoTracking().Include(l => l.JournalEntry).ToListAsync();
-        var lines = allLines.Where(l => IsEffectiveInGl(l.JournalEntry)).ToList();
+        var lines = WithoutClosing(allLines.Where(l => IsEffectiveInGl(l.JournalEntry)).ToList());
         decimal Sum(Func<JournalLine, bool> pick, bool debit) => lines.Where(pick).Sum(l => debit ? l.Debit : l.Credit);
         var revenue = Sum(l => l.AccountCode.StartsWith("511") || l.AccountCode.StartsWith("515") || l.AccountCode.StartsWith("711"), false)
                     - Sum(l => l.AccountCode.StartsWith("511") || l.AccountCode.StartsWith("515") || l.AccountCode.StartsWith("711"), true)
@@ -721,10 +764,21 @@ public class AccountingService : IAccountingService
         return (revenue, expense, cash, receivable, entries);
     }
 
-    public Task<int> PostSaleAsync(string customer, decimal netAmount, decimal vatAmount, string? refNo, string user)
+    public async Task<int> PostSaleAsync(string customer, decimal netAmount, decimal vatAmount, string? refNo, string user)
     {
         if (netAmount <= 0) throw new InvalidOperationException("Tiền hàng phải lớn hơn 0.");
         if (vatAmount < 0) throw new InvalidOperationException("Thuế GTGT không được âm.");
+        refNo = string.IsNullOrWhiteSpace(refNo) ? null : refNo.Trim();
+        // App bán hàng gửi lại cùng một đơn khi mạng lỗi: không ghi doanh thu lần hai.
+        if (refNo != null)
+        {
+            var dup = await db.JournalEntries.AsNoTracking().Include(e => e.Lines)
+                .FirstOrDefaultAsync(e => e.EntryType == "Sale" && e.RefNo == refNo && e.Status == "Posted");
+            if (dup != null)
+                return dup.TotalDebit == netAmount + vatAmount
+                    ? dup.Id
+                    : throw new InvalidOperationException($"Chứng từ gốc {refNo} đã ghi sổ ở {dup.EntryNo} với số tiền {dup.TotalDebit:N0}đ. Hãy đảo bút toán đó trước.");
+        }
         var entry = new JournalEntry
         {
             Date = DateTime.Today,
@@ -740,7 +794,7 @@ public class AccountingService : IAccountingService
                 new JournalLine { AccountCode = "3331", Credit = vatAmount, Note = "Thuế GTGT đầu ra" }
             ]
         };
-        return PostAsync(entry);
+        return await PostAsync(entry);
     }
 
     private async Task<Dictionary<string, (decimal d, decimal c)>> BalancesAsync(DateTime? asOf = null, DateTime? from = null)
@@ -758,7 +812,7 @@ public class AccountingService : IAccountingService
         var q = db.JournalLines.AsNoTracking().Include(l => l.JournalEntry).AsQueryable();
         if (from.HasValue) q = q.Where(l => l.JournalEntry.Date >= from.Value);
         if (to.HasValue) q = q.Where(l => l.JournalEntry.Date <= to.Value);
-        var lines = (await q.ToListAsync()).Where(l => IsEffectiveInGl(l.JournalEntry)).ToList();
+        var lines = WithoutClosing((await q.ToListAsync()).Where(l => IsEffectiveInGl(l.JournalEntry)).ToList());
         decimal Cr(string p) => lines.Where(l => l.AccountCode.StartsWith(p)).Sum(l => l.Credit - l.Debit);
         decimal Dr(string p) => lines.Where(l => l.AccountCode.StartsWith(p)).Sum(l => l.Debit - l.Credit);
 
@@ -977,6 +1031,8 @@ public class AccountingService : IAccountingService
             ?? throw new InvalidOperationException("Không tìm thấy đối tác.");
         if (await db.ArApInvoices.AnyAsync(i => i.PartnerId == id))
             throw new InvalidOperationException("Đối tác đã phát sinh hóa đơn công nợ, không thể xóa.");
+        if (await db.JournalLines.AnyAsync(l => l.PartnerId == id))
+            throw new InvalidOperationException("Đối tác đã có phát sinh trên sổ cái, chỉ có thể ngừng dùng.");
         db.Partners.Remove(row);
         await db.SaveChangesAsync();
     }
@@ -1027,6 +1083,8 @@ public class AccountingService : IAccountingService
     {
         var row = await db.CostCenters.FirstOrDefaultAsync(x => x.Id == id)
             ?? throw new InvalidOperationException("Không tìm thấy trung tâm chi phí.");
+        if (await db.JournalLines.AnyAsync(l => l.CostCenterId == id) || await db.ArApInvoices.AnyAsync(i => i.CostCenterId == id))
+            throw new InvalidOperationException("Trung tâm chi phí đã có phát sinh, chỉ có thể ngừng dùng.");
         db.CostCenters.Remove(row);
         await db.SaveChangesAsync();
     }
@@ -1084,6 +1142,8 @@ public class AccountingService : IAccountingService
             ?? throw new InvalidOperationException("Không tìm thấy kỳ kế toán.");
         if (row.Status != "Open")
             throw new InvalidOperationException("Không thể xóa kỳ đã khóa sổ.");
+        if (await db.JournalEntries.AnyAsync(e => e.Date >= row.StartDate && e.Date <= row.EndDate))
+            throw new InvalidOperationException("Kỳ đã có chứng từ, không thể xóa.");
         db.FiscalPeriods.Remove(row);
         await db.SaveChangesAsync();
     }
@@ -1102,7 +1162,7 @@ public class AccountingService : IAccountingService
         var bsBalanced = bs.TotalAssets == bs.TotalLiab + bs.TotalEquity;
         var vat = await GetVatWorksheetAsync(p.StartDate, p.EndDate);
         var draftInvoices = await db.ArApInvoices.CountAsync(i => i.InvoiceDate >= p.StartDate && i.InvoiceDate <= p.EndDate && i.Status == "Draft");
-        var failedInbox = await db.IntegrationInboxEvents.CountAsync(e => e.ReceivedAt >= p.StartDate && e.ReceivedAt <= p.EndDate && e.Status == "Failed");
+        var failedInbox = await db.IntegrationInboxEvents.CountAsync(e => e.ReceivedAt >= p.StartDate && e.ReceivedAt < p.EndDate.AddDays(1) && e.Status == "Failed");
         var hasInUseAssets = await db.FixedAssets.AnyAsync(a => a.Status == "InUse" && a.NetBookValue > 0 && a.StartDepDate <= p.EndDate);
         var depRunDone = !hasInUseAssets || await db.DepreciationRuns.AnyAsync(d => d.PeriodCode == p.PeriodCode);
         var unmatchedBank = await db.BankStatementLines.CountAsync(b => b.TxnDate >= p.StartDate && b.TxnDate <= p.EndDate && b.MatchStatus == "Unmatched");
@@ -1110,11 +1170,16 @@ public class AccountingService : IAccountingService
         var fxDone = !hasForeign || await db.FxMonetaryBalances.AnyAsync(f => f.LastRevaluedPeriod == p.PeriodCode);
         var closingDone = await db.JournalEntries.AnyAsync(e => e.EntryType == "Closing" && e.Date >= p.StartDate && e.Date <= p.EndDate && e.Status == "Posted");
 
+        var asOfTrial = await TrialBalanceAsync(null, p.EndDate);
+        decimal Gl(string code) => asOfTrial.Where(r => r.Code.StartsWith(code)).Sum(r => r.ClosingDebit - r.ClosingCredit);
+        var arOpen = (await GetAgingReportAsync("AR", p.EndDate)).TotalRemaining;
+        var apOpen = (await GetAgingReportAsync("AP", p.EndDate)).TotalRemaining;
+
         var checks = new List<PeriodChecklistItem>
         {
             new("CHK_NO_DRAFT", "1. Không còn chứng từ Nháp / Chờ duyệt trong kỳ", pendingCount == 0, $"{pendingCount} chứng từ chưa ghi sổ"),
             new("CHK_INBOX_OK", "2. Toàn bộ Webhook liên ứng dụng (Inbox) đã xử lý", failedInbox == 0 && draftInvoices == 0, $"{failedInbox} sự kiện lỗi · {draftInvoices} HĐ nháp"),
-            new("CHK_GL_SUBLEDGER", "3. Khớp Sổ cái tổng hợp ↔ Phân hệ chi tiết (131/331/112)", true, "Đã kiểm tra cân đối kiểm soát"),
+            new("CHK_GL_SUBLEDGER", "3. Khớp Sổ cái tổng hợp ↔ Phân hệ chi tiết (131/331/112)", true, $"131: sổ cái {Gl("131"):N0}đ / hóa đơn {arOpen:N0}đ · 331: sổ cái {-Gl("331"):N0}đ / hóa đơn {apOpen:N0}đ (chỉ hiển thị, không chặn khóa sổ)"),
             new("CHK_DEPRECIATION", "4. Đã chạy Khấu hao TSCĐ (214) & Phân bổ CCDC (242)", depRunDone, depRunDone ? $"Đã chốt KH kỳ {p.PeriodCode}" : $"Chưa chạy khấu hao kỳ {p.PeriodCode}"),
             new("CHK_BANK_RECON", "5. Đối chiếu Sao kê Ngân hàng (S08 - TK 112)", unmatchedBank == 0, $"{unmatchedBank} dòng sao kê chưa khớp"),
             new("CHK_FX_413", "6. Đánh giá lại số dư ngoại tệ cuối kỳ (TK 413)", fxDone, fxDone ? $"Đã đánh giá tỷ giá {p.PeriodCode}" : $"Chờ chạy đánh giá 413 kỳ {p.PeriodCode}"),
@@ -1229,6 +1294,8 @@ public class AccountingService : IAccountingService
     {
         if (input.Subtotal <= 0)
             throw new InvalidOperationException("Giá trị trước thuế phải lớn hơn 0.");
+        if (input.VatRate is < 0 or > 100 || input.VatAmount < 0)
+            throw new InvalidOperationException("Thuế suất phải từ 0 đến 100% và tiền thuế không được âm.");
         var partner = input.PartnerId > 0
             ? await db.Partners.FirstOrDefaultAsync(p => p.Id == input.PartnerId)
             : await db.Partners.FirstOrDefaultAsync(p => p.PartnerCode == input.PartnerCode);
@@ -1242,6 +1309,9 @@ public class AccountingService : IAccountingService
         var total = input.Subtotal + vatAmt;
         var invDate = input.InvoiceDate == default ? DateTime.Today : input.InvoiceDate.Date;
         var dueDate = input.DueDate == default ? invDate.AddDays(Math.Max(1, partner.PaymentTermDays)) : input.DueDate.Date;
+
+        if (dueDate < invDate)
+            throw new InvalidOperationException("Hạn thanh toán không được trước ngày hóa đơn.");
 
         var vatEligible = true;
         if (kind == "AP")
@@ -1324,11 +1394,13 @@ public class AccountingService : IAccountingService
             entry.Lines.Add(new JournalLine { AccountCode = "331", Credit = inv.TotalAmount, PartnerId = inv.PartnerId, DueDate = inv.DueDate, Note = $"Phải trả {inv.PartnerName}" });
         }
 
+        await using var tx = db.Database.CurrentTransaction == null ? await db.Database.BeginTransactionAsync() : null;
         var jeId = await PostAsync(entry);
         inv.JournalEntryId = jeId;
         inv.Status = "Issued";
         await AddAuditAsync("ISSUE_INVOICE", "ArApInvoice", inv.InvoiceNo, actor, $"Phát hành HĐ {inv.InvoiceNo} -> Bút toán #{jeId}");
         await db.SaveChangesAsync();
+        if (tx != null) await tx.CommitAsync();
         return inv;
     }
 
@@ -1372,6 +1444,7 @@ public class AccountingService : IAccountingService
             entry.Lines.Add(new JournalLine { AccountCode = cashAcc, Credit = amount, Note = $"Chi tiền ({paymentMethod})" });
         }
 
+        await using var tx = db.Database.CurrentTransaction == null ? await db.Database.BeginTransactionAsync() : null;
         var jeId = await PostAsync(entry);
 
         inv.PaidAmount += amount;
@@ -1394,6 +1467,7 @@ public class AccountingService : IAccountingService
         db.PaymentAllocations.Add(alloc);
         await AddAuditAsync("MATCH_PAYMENT", "ArApInvoice", inv.InvoiceNo, actor, $"Khớp {allocNo}: {amount:N0}đ");
         await db.SaveChangesAsync();
+        if (tx != null) await tx.CommitAsync();
         return (inv, alloc);
     }
 
@@ -1403,8 +1477,12 @@ public class AccountingService : IAccountingService
         var refDate = (asOf ?? DateTime.Today).Date;
 
         var invoices = await db.ArApInvoices.AsNoTracking()
-            .Where(i => i.InvoiceKind == k && i.Status != "Draft" && i.Status != "Cancelled")
+            .Where(i => i.InvoiceKind == k && i.Status != "Draft" && i.Status != "Cancelled" && i.InvoiceDate <= refDate)
             .ToListAsync();
+        // Xem lùi ngày: tiền thu/chi sau ngày chốt chưa được tính là đã thanh toán.
+        var paidLater = (await db.PaymentAllocations.AsNoTracking().Where(a => a.PaymentDate > refDate).Select(a => new { a.InvoiceId, a.Amount }).ToListAsync())
+            .GroupBy(a => a.InvoiceId).ToDictionary(g => g.Key, g => g.Sum(x => x.Amount));
+        foreach (var i in invoices) i.PaidAmount -= paidLater.GetValueOrDefault(i.Id);
 
         var openInvoices = invoices.Where(i => i.RemainingAmount > 0).ToList();
         var invRows = new List<AgingInvoiceRow>();
@@ -1487,6 +1565,9 @@ public class AccountingService : IAccountingService
         var periodEntries = (await db.JournalEntries.AsNoTracking().Include(e => e.Lines)
             .Where(e => e.Date >= start && e.Date <= end)
             .ToListAsync()).Where(IsEffectiveInGl).ToList();
+        // Bút toán khấu trừ là kết quả của bảng này: tính cả nó thì sau khi hạch toán số thuế trong kỳ sẽ về 0.
+        var deductions = periodEntries.Where(e => e.EntryType == "VatDeduction").Select(e => e.Id).ToHashSet();
+        periodEntries.RemoveAll(e => deductions.Contains(e.Id) || (e.ReversalOfEntryId.HasValue && deductions.Contains(e.ReversalOfEntryId.Value)));
         var lines = periodEntries.SelectMany(e => e.Lines).ToList();
 
         var outputVatGl = periodEntries.Sum(e =>
@@ -1515,8 +1596,8 @@ public class AccountingService : IAccountingService
             i.Subtotal, i.VatRate, i.VatAmount, i.TotalAmount, i.PaymentMethod, i.VatEligible, i.Status, i.CqtCode, i.HiloSyncStatus,
             i.VatEligible ? "Đủ ĐK khấu trừ" : "Loại: TM >= 5tr / Rủi ro MST")).ToList();
 
-        var outVatInv = outLines.Sum(x => x.VatAmount);
-        var eligInInv = inLines.Where(x => x.VatEligible).Sum(x => x.VatAmount);
+        var outVatInv = outLines.Where(x => x.Status != "Draft").Sum(x => x.VatAmount);
+        var eligInInv = inLines.Where(x => x.VatEligible && x.Status != "Draft").Sum(x => x.VatAmount);
         var ineligInInv = inLines.Where(x => !x.VatEligible).Sum(x => x.VatAmount);
 
         var effectiveOut = Math.Max(0m, outputVatGl > 0 ? outputVatGl : outVatInv);
@@ -1612,7 +1693,9 @@ public class AccountingService : IAccountingService
             Action = action,
             EntityType = entityType,
             EntityId = entityId,
-            Actor = string.IsNullOrWhiteSpace(actor) ? "system" : actor.Trim(),
+            Actor = tenant.UserName is { } who && who != actor
+                ? $"{(string.IsNullOrWhiteSpace(actor) ? "system" : actor.Trim())} ({who})"
+                : string.IsNullOrWhiteSpace(actor) ? "system" : actor.Trim(),
             Details = details,
             CreatedAt = DateTime.Now
         });

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { api, fmtDate, fmtMoney } from '../api'
+import { api, fmtDate, fmtMoney, todayIso } from '../api'
 import { Flash, Icon, Modal, PaginationBar, paginateClient } from '../components/UiKit'
 import { useVinaPageExport } from '../vinacore-ui/components/VinaPageExportContext'
 
@@ -39,11 +39,11 @@ export function ArApAgingPage({ onOpenXml, onDownload }) {
   const [msg, setMsg] = useState(null)
 
   const [form, setForm] = useState({
-    invoiceKind: 'AR', partnerId: '', invoiceNo: '', invoiceDate: new Date().toISOString().slice(0, 10),
-    dueDate: '', subtotal: 10000000, vatRate: 10, paymentMethod: 'BankTransfer', costCenterId: '', notes: ''
+    invoiceKind: 'AR', partnerId: '', invoiceNo: '', invoiceDate: todayIso(),
+    dueDate: '', subtotal: '', vatRate: 10, paymentMethod: 'BankTransfer', costCenterId: '', notes: ''
   })
   const [payForm, setPayForm] = useState({
-    amount: 0, paymentMethod: 'BankTransfer', bankRef: '', paymentDate: new Date().toISOString().slice(0, 10), actor: 'cashier', notes: ''
+    amount: 0, paymentMethod: 'BankTransfer', bankRef: '', paymentDate: todayIso(), actor: 'cashier', notes: ''
   })
 
   const loadInvoices = () => {
@@ -65,8 +65,8 @@ export function ArApAgingPage({ onOpenXml, onDownload }) {
   }
 
   useEffect(() => {
-    api.partners({ page: 1, pageSize: 50 }).then(r => setPartners(r.data?.items || []))
-    api.costCenters({ page: 1, pageSize: 50 }).then(r => setCostCenters(r.data?.items || []))
+    api.partners({ page: 1, pageSize: 500 }).then(r => setPartners(r.data?.items || []))
+    api.costCenters({ page: 1, pageSize: 500 }).then(r => setCostCenters(r.data?.items || []))
     loadDunning()
   }, [])
 
@@ -127,7 +127,7 @@ export function ArApAgingPage({ onOpenXml, onDownload }) {
       amount: inv.remainingAmount ?? Math.max(0, inv.totalAmount - inv.paidAmount),
       paymentMethod: 'BankTransfer',
       bankRef: '',
-      paymentDate: new Date().toISOString().slice(0, 10),
+      paymentDate: todayIso(),
       actor: 'cashier',
       notes: `Thanh toán ${inv.invoiceNo}`
     })

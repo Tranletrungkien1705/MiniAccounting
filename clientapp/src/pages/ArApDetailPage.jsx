@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { api, fmtDate, fmtMoney } from '../api'
+import { api, fmtDate, fmtMoney, todayIso } from '../api'
 import { ENTRY_STATUS_VI, Flash, Icon } from '../components/UiKit'
 import { openVinaPdfPreview } from '../vinacore-ui/components/VinaTopbarHub'
 import { useVinaPageExport } from '../vinacore-ui/components/VinaPageExportContext'
@@ -37,9 +37,9 @@ export function ArApDetailPage({ onChanged }) {
     invoiceKind: 'AR',
     partnerId: '',
     invoiceNo: '',
-    invoiceDate: new Date().toISOString().slice(0, 10),
+    invoiceDate: todayIso(),
     dueDate: '',
-    subtotal: 10000000,
+    subtotal: '',
     vatRate: 10,
     paymentMethod: 'BankTransfer',
     costCenterId: '',
@@ -51,15 +51,16 @@ export function ArApDetailPage({ onChanged }) {
     amount: 0,
     paymentMethod: 'BankTransfer',
     bankRef: '',
-    paymentDate: new Date().toISOString().slice(0, 10),
+    paymentDate: todayIso(),
     actor: 'cashier',
     notes: ''
   })
 
+  const lookupFailed = (e) => setMsg({ ok: false, text: `Chưa tải đủ danh mục: ${e.message}` })
   useEffect(() => {
     Promise.all([
-      api.partners({ page: 1, pageSize: 50 }).then(r => setPartners(r.data?.items || [])).catch(() => {}),
-      api.costCenters({ page: 1, pageSize: 50 }).then(r => setCostCenters(r.data?.items || [])).catch(() => {})
+      api.partners({ page: 1, pageSize: 500 }).then(r => setPartners(r.data?.items || [])).catch(lookupFailed),
+      api.costCenters({ page: 1, pageSize: 500 }).then(r => setCostCenters(r.data?.items || [])).catch(lookupFailed)
     ])
   }, [])
 

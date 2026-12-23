@@ -151,7 +151,7 @@ function CommandPalette({ open, onClose, onPickAccount, onNav, onAction }) {
 }
 
 function ShellLayout({
-  org, cacheHdr, globalMsg, clearMsg, setFlashMsg,
+  org, globalMsg, clearMsg, setFlashMsg,
   session, onStartSsoLogin, onLogout,
   onOpenNewEntry, onOpenSale, onOpenXml,
   onOpenCmd, onOpenConsent
@@ -299,7 +299,6 @@ function ShellLayout({
             {pageMeta.crumbs.map((c, i) => <span key={i}>{i > 0 && ' / '}{i === pageMeta.crumbs.length - 1 ? <strong>{c}</strong> : c}</span>)}
           </div>
           <div className="row">
-            {cacheHdr && <span className={`badge ${cacheHdr === 'HIT' ? 'success' : 'secondary'}`}>Cache: {cacheHdr}</span>}
             <span className="badge primary">{org?.accountingRegime || 'TT133'}</span>
             {exportConfig?.onExportExcel ? (
               <button type="button" className="btn ghost sm" disabled={!!exportBusy} onClick={() => handleScreenExport('xlsx')}>
@@ -376,7 +375,6 @@ function ShellLayout({
 function AppInner() {
   const nav = useNavigate()
   const [org, setOrg] = useState(null)
-  const [cacheHdr, setCacheHdr] = useState(null)
   const [globalMsg, setGlobalMsg] = useState(null)
   const [refreshKey, setRefreshKey] = useState(0)
   const [ssoError, setSsoError] = useState(() => new URLSearchParams(window.location.search).get('sso_error') || '')
@@ -420,11 +418,12 @@ function AppInner() {
       const r = await fetch('/api/auth/session', { credentials: 'same-origin' })
       if (r.ok) {
         const data = await r.json()
-        setSession(prev => ({ ...prev, ...data, checked: true }))
+        setSession(prev => ({ ...prev, ...data, checked: true, failed: false }))
         return
       }
     } catch (err) { console.warn('[VinaCore]', err?.message || err); }
-    setSession(prev => ({ ...prev, checked: true }))
+    // Lỗi mạng khác với chưa đăng nhập: không đá người dùng sang trang đăng nhập.
+    setSession(prev => ({ ...prev, checked: true, failed: true }))
   }, [])
 
   const handleLogout = async () => {
@@ -467,7 +466,7 @@ function AppInner() {
       try { sessionStorage.removeItem('vc_sso_retried') } catch (err) { console.warn('[VinaCore]', err?.message || err); }
       return
     }
-    if (!session.checked) return
+    if (!session.checked || session.failed) return
     if (!ssoError) {
       startSsoLogin()
       return
@@ -481,7 +480,7 @@ function AppInner() {
         return () => clearTimeout(t)
       }
     } catch (err) { console.warn('[VinaCore]', err?.message || err); }
-  }, [session.checked, session.authenticated, ssoError, startSsoLogin])
+  }, [session.checked, session.failed, session.authenticated, ssoError, startSsoLogin])
 
   const handleSaveConsent = async (e) => {
     e.preventDefault()
@@ -494,11 +493,10 @@ function AppInner() {
     setConsentErr('')
     try {
       await submitVinaConsent('', {
-        userId: 'chief_accountant',
-        email: 'ketoan@miniaccounting.vn',
-        fullName: org?.name ? `Kế toán trưởng (${org.name})` : 'Kế toán trưởng MiniAccounting',
-        phone: '0901332026',
-        role: 'ChiefAccountant',
+        userId: session.email,
+        email: session.email,
+        fullName: session.name || session.email,
+        role: session.roles?.[0],
         systemCode: 'MiniAccounting',
         consentProfileAndLogin: consentState.consentProfileAndLogin,
         consentPreferencesAndAiHistory: consentState.consentPreferencesAndAiHistory
@@ -513,10 +511,9 @@ function AppInner() {
 
   useEffect(() => {
     if (!session.authenticated) return
-    Promise.all([api.org(), api.dashboard()])
-      .then(([o, d]) => {
+    api.org()
+      .then(o => {
         setOrg(o.data)
-        setCacheHdr(d.cache)
       })
       .catch(e => setGlobalMsg({ ok: false, text: e?.message || 'Lỗi kết nối API kế toán.' }))
   }, [refreshKey, session.authenticated])
@@ -547,6 +544,16 @@ function AppInner() {
   }
 
   const fullPage = { minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#0f172a', color: '#e2e8f0', padding: 20 }
+  if (session.failed && !session.authenticated) {
+    return (
+      <div style={fullPage}>
+        <div role="alert" style={{ textAlign: 'center', display: 'grid', gap: 14, justifyItems: 'center' }}>
+          <div>Chưa kết nối được máy chủ.</div>
+          <button type="button" className="btn" onClick={fetchSession}>Thử lại</button>
+        </div>
+      </div>
+    )
+  }
   if (!session.checked || (!session.authenticated && (!ssoError || ssoRetrying))) {
     return (
       <div style={fullPage}>
@@ -573,7 +580,6 @@ function AppInner() {
           element={
             <ShellLayout
               org={org}
-              cacheHdr={cacheHdr}
               globalMsg={globalMsg}
               clearMsg={() => setGlobalMsg(null)}
               setFlashMsg={setGlobalMsg}

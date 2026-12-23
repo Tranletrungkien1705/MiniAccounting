@@ -200,6 +200,9 @@ app.Use(async (ctx, next) =>
             return;
         }
     }
+    if (ctx.User.Identity?.IsAuthenticated == true)
+        ctx.RequestServices.GetRequiredService<ITenantContext>().UserName =
+            ctx.User.FindFirst("email")?.Value ?? ctx.User.FindFirst("sub")?.Value;
     await next();
 });
 app.UseAuthorization();

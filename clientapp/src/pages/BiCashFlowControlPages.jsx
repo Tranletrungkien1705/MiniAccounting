@@ -392,7 +392,7 @@ export function ControlTowerPage({ onDownload }) {
         {tab === 'items' && (
           <>
             <div className="row" style={{ justifyContent: 'flex-end', marginBottom: 10 }}>
-              <button type="button" className="btn sm" onClick={() => setModal({ kind: 'item', data: { sku: '', itemName: '', itemType: 'Goods', unit: 'Cái', costingMethod: 'WeightedAvg', inventoryAccount: '156', revenueAccount: '511', cogsAccount: '632', standardCost: 100000, stockQty: 0, isActive: true } })}>+ Thêm Vật tư / SKU</button>
+              <button type="button" className="btn sm" onClick={() => setModal({ kind: 'item', data: { sku: '', itemName: '', itemType: 'Goods', unit: 'Cái', costingMethod: 'WeightedAvg', inventoryAccount: '156', revenueAccount: '511', cogsAccount: '632', standardCost: '', stockQty: 0, isActive: true } })}>+ Thêm Vật tư / SKU</button>
             </div>
             <div className="table-wrap">
               <table>

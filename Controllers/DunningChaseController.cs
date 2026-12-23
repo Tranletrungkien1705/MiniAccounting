@@ -4,6 +4,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using MiniAccounting.Data;
 using VinaCore.Core.Data;
 
@@ -21,11 +22,13 @@ public sealed class DunningChaseController : ControllerBase
 {
     private readonly DunningChaseStore _store;
     private readonly ITenantContext _tenant;
+    private readonly AppDbContext _db;
 
-    public DunningChaseController(DunningChaseStore store, ITenantContext tenant)
+    public DunningChaseController(DunningChaseStore store, ITenantContext tenant, AppDbContext db)
     {
         _store = store;
         _tenant = tenant;
+        _db = db;
     }
 
     [HttpGet]
@@ -48,6 +51,17 @@ public sealed class DunningChaseController : ControllerBase
             return BadRequest(new { error = "Vui lòng nhập Tên đối tác và Số hóa đơn / chứng từ công nợ." });
         if (body.RemainingAmount <= 0)
             return BadRequest(new { error = "Số dư công nợ cần nhắc phải lớn hơn 0." });
+
+        if (string.IsNullOrWhiteSpace(body.BankAccountNo))
+        {
+            // Khách quét mã là chuyển tiền thật: chỉ dùng tài khoản đã khai, không có thì dừng.
+            var bank = await _db.BankAccounts.AsNoTracking()
+                .Where(b => b.IsActive && b.AccountKind == "Bank" && b.AccountNumber != "")
+                .OrderByDescending(b => b.IsDefault).ThenBy(b => b.Id).FirstOrDefaultAsync(ct);
+            if (string.IsNullOrWhiteSpace(bank?.VietQrBin))
+                return BadRequest(new { error = "Chưa khai tài khoản ngân hàng nhận tiền (kèm mã BIN VietQR) ở Sổ Quỹ & Ngân hàng, không thể tạo mã VietQR." });
+            body = body with { BankBin = bank.VietQrBin, BankAccountNo = bank.AccountNumber, BankAccountName = bank.AccountHolder };
+        }
 
         var actor = ResolveActor();
         var created = await _store.CreateAsync(_tenant.OrgId, body, actor, ct);
@@ -229,11 +243,12 @@ public sealed class DunningChaseStore : IAsyncDisposable
 
     public static string BuildVietQrUrl(string bankBin, string accountNo, decimal amount, string invoiceNo, string partnerCode, string accountName)
     {
-        var bin = string.IsNullOrWhiteSpace(bankBin) ? "970415" : bankBin.Trim();
-        var acc = string.IsNullOrWhiteSpace(accountNo) ? "113002898989" : accountNo.Trim();
+        if (string.IsNullOrWhiteSpace(bankBin) || string.IsNullOrWhiteSpace(accountNo)) return "";
+        var bin = bankBin.Trim();
+        var acc = accountNo.Trim();
         var amt = Math.Max(0, (long)Math.Round(amount, 0, MidpointRounding.AwayFromZero));
         var addInfo = Uri.EscapeDataString($"TT CONG NO {invoiceNo} {partnerCode}".Trim());
-        var accName = Uri.EscapeDataString(string.IsNullOrWhiteSpace(accountName) ? "CONG TY TNHH VINACORE ACCOUNTING" : accountName.Trim());
+        var accName = Uri.EscapeDataString((accountName ?? "").Trim());
         return $"https://img.vietqr.io/image/{bin}-{acc}-compact2.png?amount={amt}&addInfo={addInfo}&accountName={accName}";
     }
 
@@ -370,6 +385,8 @@ public sealed class DunningChaseStore : IAsyncDisposable
     private async Task EnsureSeededAsync(Guid orgId, CancellationToken ct)
     {
         await EnsureSchemaAsync(ct);
+        // Hồ sơ nợ mẫu chỉ dành cho tổ chức demo: tổ chức thật không được thấy khoản nợ bịa.
+        if (orgId != TenantContext.DefaultOrgId || !Seeder.DemoSeedAllowed()) return;
         var oid = orgId.ToString("D");
 
         await _seedGate.WaitAsync(ct);
@@ -571,9 +588,9 @@ public sealed class DunningChaseStore : IAsyncDisposable
             : (daysOverdue > 30 ? 4 : daysOverdue > 15 ? 3 : daysOverdue > 7 ? 2 : 1);
         var stage = LevelToStage(level);
         var channel = string.IsNullOrWhiteSpace(body.Channel) ? "Email Brevo + Zalo ZNS" : body.Channel.Trim();
-        var bankBin = string.IsNullOrWhiteSpace(body.BankBin) ? "970415" : body.BankBin.Trim();
-        var bankAcc = string.IsNullOrWhiteSpace(body.BankAccountNo) ? "113002898989" : body.BankAccountNo.Trim();
-        var bankName = string.IsNullOrWhiteSpace(body.BankAccountName) ? "CONG TY TNHH VINACORE ACCOUNTING" : body.BankAccountName.Trim();
+        var bankBin = (body.BankBin ?? "").Trim();
+        var bankAcc = (body.BankAccountNo ?? "").Trim();
+        var bankName = (body.BankAccountName ?? "").Trim();
         var origAmt = body.OriginalAmount.HasValue && body.OriginalAmount.Value >= body.RemainingAmount
             ? body.OriginalAmount.Value
             : body.RemainingAmount;
@@ -606,9 +623,9 @@ public sealed class DunningChaseStore : IAsyncDisposable
 
         await _pool.ExecuteAsync(conn => InsertScheduleAsync(
             conn, oid, id, accCode, accType, partnerCode, body.PartnerName.Trim(),
-            (body.TaxCode ?? "0101234567").Trim(),
-            (body.ContactEmail ?? "ketoan@doitac.vn").Trim(),
-            (body.ContactPhone ?? "0909112233").Trim(),
+            (body.TaxCode ?? "").Trim(),
+            (body.ContactEmail ?? "").Trim(),
+            (body.ContactPhone ?? "").Trim(),
             body.InvoiceNo.Trim(), origAmt, body.RemainingAmount,
             dueDateParsed.ToString("yyyy-MM-dd"), daysOverdue, bucket, level, stage,
             channel, "Open", 0, bankBin, bankAcc, bankName, qrUrl, null, nextFollow,

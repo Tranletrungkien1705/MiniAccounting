@@ -81,7 +81,7 @@ export function VinaWorkflowMap({
         <div className="vc-wf-title-wrap">
           <div className="vc-wf-eyebrow">
             <span className="vc-wf-dot" aria-hidden="true" />
-            <span>{title} ({steps.length} bước)</span>
+            <span>{/bước\)/i.test(title) ? title : `${title} (${steps.length} bước)`}</span>
           </div>
           {!collapsed && subtitle && <p className="vc-wf-subtitle">{subtitle}</p>}
         </div>
@@ -133,7 +133,7 @@ export function VinaWorkflowMap({
                     onClick={() => onSelectStep?.(step)}
                     title={step.subtitle || step.title}
                   >
-                    <span className="vc-wf-chain-no">B{step.stepNo || idx + 1}</span>
+                    <span className="vc-wf-chain-no">{step.stepNo || idx + 1}</span>
                     <span className="vc-wf-chain-body">
                       <span className="vc-wf-chain-title">{step.title}</span>
                       {step.subtitle && <span className="vc-wf-chain-sub">{step.subtitle}</span>}

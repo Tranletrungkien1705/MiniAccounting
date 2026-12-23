@@ -511,6 +511,8 @@ public sealed class RecurringBillingService(AppDbContext db, IAccountingService 
             _ => $"Tháng {billingDate:MM/yyyy}"
         };
 
+        // Tạo HĐ và ghi sổ phải cùng thành công: kỳ bị khóa mà chỉ lỗi ở bước ghi sổ sẽ để lại một HĐ nháp mỗi vòng chạy.
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
         var invCount = await db.ArApInvoices.CountAsync(ct) + 1;
         var candidateInvNo = $"HD-REC-{billingDate:yyMM}-{invCount:D4}";
         while (await db.ArApInvoices.AnyAsync(i => i.InvoiceNo == candidateInvNo, ct))
@@ -613,6 +615,7 @@ public sealed class RecurringBillingService(AppDbContext db, IAccountingService 
         });
 
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
 
         var recInvoice = new RecurringInvoice(
             InvoiceId: createdInv.Id,
@@ -776,8 +779,23 @@ public sealed class RecurringBillingService(AppDbContext db, IAccountingService 
         var processed = 0;
         foreach (var id in dueIds)
         {
-            var run = await GenerateRecurringRunAsync(id, "AutoRenewalWorker", actor, null, ct);
-            if (!run.Skipped) processed++;
+            try
+            {
+                var run = await GenerateRecurringRunAsync(id, "AutoRenewalWorker", actor, null, ct);
+                if (!run.Skipped) processed++;
+            }
+            catch (InvalidOperationException ex)
+            {
+                // Một lịch lỗi không được chặn các lịch còn lại; ghi lý do lên lịch để người dùng thấy.
+                db.ChangeTracker.Clear();
+                var sch = await db.RecurringSchedules.FirstAsync(s => s.Id == id, ct);
+                var note = $"[Lỗi tự động lập HĐ] {ex.Message}";
+                if (sch.Notes?.Contains(note) != true)
+                {
+                    sch.Notes = $"{sch.Notes} {note}".Trim();
+                    await db.SaveChangesAsync(ct);
+                }
+            }
         }
         return processed;
     }

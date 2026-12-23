@@ -453,6 +453,8 @@ public sealed class Vat01CrossCheckStore : IAsyncDisposable
     private async Task EnsureSeededAsync(Guid orgId, CancellationToken ct)
     {
         await EnsureSchemaAsync(ct);
+        // Hóa đơn và MST rủi ro mẫu chỉ dành cho tổ chức demo, không trộn vào tờ khai của tổ chức thật.
+        if (orgId != TenantContext.DefaultOrgId || !Seeder.DemoSeedAllowed()) return;
         var oid = orgId.ToString("D");
 
         await _seedGate.WaitAsync(ct);

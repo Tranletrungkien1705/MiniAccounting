@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
-import { api, fmtDate, fmtMoney } from '../api'
+import { Link } from 'react-router-dom'
+import { api, fmtDate, fmtMoney, todayIso } from '../api'
 import { Flash, Icon, Modal, PaginationBar, paginateClient } from '../components/UiKit'
 import { useVinaPageExport } from '../vinacore-ui/components/VinaPageExportContext'
 
@@ -25,7 +26,7 @@ export function FixedAssetsPage({ onDownload }) {
     api.fixedAssets({ group, search: q, page, pageSize }).then(r => setPaged(r.data)).catch(e => setMsg({ ok: false, text: e.message }))
     api.depreciationRuns().then(r => setRuns(r.data || []))
   }
-  useEffect(() => { api.costCenters({ page: 1, pageSize: 50 }).then(r => setCostCenters(r.data?.items || [])) }, [])
+  useEffect(() => { api.costCenters({ page: 1, pageSize: 500 }).then(r => setCostCenters(r.data?.items || [])) }, [])
   useEffect(() => { load() }, [group, page, pageSize])
 
   const saveAsset = async () => {
@@ -101,7 +102,7 @@ export function FixedAssetsPage({ onDownload }) {
             <div className="muted">Theo dõi nguyên giá, khấu hao lũy kế, chạy batch khấu hao tháng tự động định khoản Nợ 641/642 Có 214</div>
           </div>
           <div className="row">
-            <button type="button" className="btn sm" onClick={() => setEditItem({ assetCode: '', assetName: '', assetGroup: 'Tangible_211', acquireDate: new Date().toISOString().slice(0, 10), startDepDate: new Date().toISOString().slice(0, 10), originalCost: 50000000, residualValue: 0, usefulLifeMonths: 36, expenseAccount: '642', costCenterId: '', status: 'InUse' })}><Icon.Plus /> Ghi tăng TSCĐ</button>
+            <button type="button" className="btn sm" onClick={() => setEditItem({ assetCode: '', assetName: '', assetGroup: 'Tangible_211', acquireDate: todayIso(), startDepDate: todayIso(), originalCost: '', residualValue: 0, usefulLifeMonths: 36, expenseAccount: '642', costCenterId: '', status: 'InUse' })}><Icon.Plus /> Ghi tăng TSCĐ</button>
           </div>
         </div>
 
@@ -278,7 +279,7 @@ export function TreasuryBankPage({ onDownload }) {
   const [webhookBusy, setWebhookBusy] = useState(false)
   const [msg, setMsg] = useState(null)
 
-  const loadBanks = () => api.bankAccounts({ page: 1, pageSize: 50 }).then(r => {
+  const loadBanks = () => api.bankAccounts({ page: 1, pageSize: 500 }).then(r => {
     setBanks(r.data)
     if (!selectedBankId && r.data?.items?.length > 0) setSelectedBankId(String(r.data.items[1]?.id || r.data.items[0].id))
   })
@@ -436,13 +437,13 @@ export function TreasuryBankPage({ onDownload }) {
                   bankAccountId: selectedBankId || '',
                   bankCode: 'VCB',
                   refNo: `VCB-VQR-${String(Date.now()).slice(-6)}`,
-                  amount: 17600000,
-                  counterpartyName: 'Công ty TNHH Shopee Việt Nam',
-                  description: 'TT CONG NO HD-SP-2026-002 KH-SHOPEE'
+                  amount: '',
+                  counterpartyName: '',
+                  description: ''
                 })
               }}
             >
-              + Webhook Báo Có VietQR
+              + Nhập báo Có
             </button>
             <button type="button" className="btn ghost sm" onClick={() => setShowImport(true)}>+ Nạp Sao kê CSV</button>
             <button type="button" className="btn sm" onClick={() => setBankModal({ code: '', accountKind: 'Bank', bankCode: 'MB', bankName: '', accountNumber: '', accountHolder: '', currencyCode: 'VND', glAccountCode: '112', openingBalance: 0, isActive: true })}><Icon.Plus /> Thêm Quỹ/TK NH</button>
@@ -516,6 +517,7 @@ export function TreasuryBankPage({ onDownload }) {
                         <span className={`badge ${f.matchStatus === 'Unmatched' ? 'warning' : 'success'}`}>
                           {f.matchStatus === 'AutoMatched' ? 'Đã khớp tự động' : f.matchStatus === 'ManualMatched' ? 'Đã khớp thủ công' : 'Chưa khớp'}
                         </span>
+                        {f.matchStatus === 'Unmatched' && f.matchedInvoiceId && <div className="muted">Gợi ý: <Link to={`/ar-ap/${f.matchedInvoiceId}`}>hóa đơn #{f.matchedInvoiceId}</Link></div>}
                       </td>
                       <td className="right">
                         {f.matchStatus === 'Unmatched' && <button type="button" className="btn xs" onClick={() => matchLine(f)}>Khớp &amp; Ghi sổ</button>}

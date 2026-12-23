@@ -47,12 +47,12 @@ body {
   color: #0f172a; font-family: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
   text-decoration: none; transition: background .14s, border-color .14s, color .14s; white-space: nowrap; flex-shrink: 0;
 }
-.vc-top-btn:hover:not(:disabled) { background: #ecfdf5; border-color: #a7f3d0; color: #00703c; }
+.vc-top-btn:hover:not(:disabled) { background: var(--brand-soft); border-color: var(--brand-border); color: var(--brand); }
 .vc-top-btn:disabled { opacity: 0.55; cursor: not-allowed; }
-.vc-top-btn.export { background: #00703c; color: #fff; border-color: #00703c; font-weight: 700; }
-.vc-top-btn.export:hover:not(:disabled) { background: #005a30; color: #fff; }
-.vc-top-btn.solid { background: #00703c; color: #fff; border-color: #00703c; }
-.vc-top-btn.solid:hover:not(:disabled) { background: #005a30; color: #fff; }
+.vc-top-btn.export { background: var(--brand); color: #fff; border-color: var(--brand); font-weight: 700; }
+.vc-top-btn.export:hover:not(:disabled) { background: var(--brand-hover); color: #fff; }
+.vc-top-btn.solid { background: var(--brand); color: #fff; border-color: var(--brand); }
+.vc-top-btn.solid:hover:not(:disabled) { background: var(--brand-hover); color: #fff; }
 .acc-user-btn { max-width: 210px; overflow: hidden; text-overflow: ellipsis; display: inline-block; line-height: 32px; }
 .vc-kbd { font-family: 'JetBrains Mono', monospace; font-size: 10.5px; padding: 1px 5px; border-radius: 4px; background: #f1f5f9; color: #334155; }
 

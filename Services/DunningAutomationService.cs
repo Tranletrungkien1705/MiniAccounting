@@ -390,9 +390,20 @@ public sealed class DunningAutomationService(AppDbContext db) : IDunningAutomati
         entity.MaxLateFeeRatePct = req.MaxLateFeeRatePct > 0m ? req.MaxLateFeeRatePct : 10.0m;
         entity.LateFeeFlatVnd = Math.Max(0m, req.LateFeeFlatVnd);
         entity.IncludeVietQr = req.IncludeVietQr;
-        entity.BankBin = string.IsNullOrWhiteSpace(req.BankBin) ? "970436" : req.BankBin.Trim();
-        entity.BankAccountNo = string.IsNullOrWhiteSpace(req.BankAccountNo) ? "0011008899123" : req.BankAccountNo.Trim();
-        entity.BankAccountName = string.IsNullOrWhiteSpace(req.BankAccountName) ? "CTY CP VINACORE ENTERPRISE" : req.BankAccountName.Trim();
+        entity.BankBin = (req.BankBin ?? "").Trim();
+        entity.BankAccountNo = (req.BankAccountNo ?? "").Trim();
+        entity.BankAccountName = (req.BankAccountName ?? "").Trim();
+        if (entity.BankAccountNo.Length == 0)
+        {
+            var bank = await db.BankAccounts.AsNoTracking()
+                .Where(b => b.IsActive && b.AccountKind == "Bank" && b.AccountNumber != "")
+                .OrderByDescending(b => b.IsDefault).ThenBy(b => b.Id).FirstOrDefaultAsync(ct);
+            entity.BankBin = bank?.VietQrBin ?? "";
+            entity.BankAccountNo = bank?.AccountNumber ?? "";
+            entity.BankAccountName = bank?.AccountHolder ?? "";
+        }
+        if (entity.IncludeVietQr && (entity.BankBin.Length == 0 || entity.BankAccountNo.Length == 0))
+            throw new InvalidOperationException("Hãy nhập mã BIN và số tài khoản nhận tiền, hoặc tắt mã VietQR.");
         entity.UpdatedAt = DateTime.Now;
 
         var order = 1;

@@ -5,6 +5,7 @@ import App from './App.jsx'
 import { VinaI18nProvider } from './vinacore-ui/index.js'
 import './vinacore-ui/styles/vinacore-responsive.css'
 import './styles.css'
+import './dash.css'
 
 if (window.location.hash && window.location.hash.startsWith('#/')) {
   window.history.replaceState(null, '', window.location.hash.slice(1))

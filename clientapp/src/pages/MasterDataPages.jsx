@@ -224,7 +224,7 @@ export function PartnersPage({ onDownload }) {
           <div className="muted">Quản lý Mã số thuế, kênh bán hàng, hạn mức tín dụng, tài khoản ngân hàng &amp; cảnh báo rủi ro MST</div>
         </div>
         <div className="row">
-          <button type="button" className="btn sm" onClick={() => setEditItem({ partnerCode: '', partnerName: '', taxCode: '', partnerGroup: 'Customer', channelTag: 'Local', defaultAccountCode: '131', creditLimit: 200000000, paymentTermDays: 30, taxRiskStatus: 'Safe', isActive: true })}><Icon.Plus /> Thêm Đối tác</button>
+          <button type="button" className="btn sm" onClick={() => setEditItem({ partnerCode: '', partnerName: '', taxCode: '', partnerGroup: 'Customer', channelTag: 'Local', defaultAccountCode: '131', creditLimit: '', paymentTermDays: 30, taxRiskStatus: 'Safe', isActive: true })}><Icon.Plus /> Thêm Đối tác</button>
         </div>
       </div>
 
@@ -378,7 +378,7 @@ export function CostCentersPage({ onDownload }) {
           <div className="muted">Phân bổ chi phí TK 641/642 theo từng kênh TikTok, Shopee, Showroom hoặc chi nhánh</div>
         </div>
         <div className="row">
-          <button type="button" className="btn sm" onClick={() => setEditItem({ code: '', name: '', category: 'Channel', managerName: '', monthlyBudget: 50000000, isActive: true })}><Icon.Plus /> Thêm TT Chi phí</button>
+          <button type="button" className="btn sm" onClick={() => setEditItem({ code: '', name: '', category: 'Channel', managerName: '', monthlyBudget: '', isActive: true })}><Icon.Plus /> Thêm TT Chi phí</button>
         </div>
       </div>
       {msg && <div style={{ padding: '10px 20px 0' }}><Flash msg={msg} onClose={() => setMsg(null)} /></div>}

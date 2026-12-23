@@ -8,7 +8,7 @@ public static class Seeder
     private static bool IsProduction() =>
         string.Equals(Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"), "Production", StringComparison.OrdinalIgnoreCase);
 
-    private static bool DemoSeedAllowed() =>
+    internal static bool DemoSeedAllowed() =>
         !IsProduction() || Environment.GetEnvironmentVariable("SEED_DEMO_DATA") == "1";
 
     /// <summary>Khóa API org mặc định: lấy từ DEFAULT_ORG_API_KEY; production không dùng khóa demo cố định (sinh ngẫu nhiên).</summary>

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { api, fmtDate, fmtMoney } from '../api'
+import { api, fmtDate, fmtMoney, todayIso } from '../api'
 import { Flash, Icon, Modal, PaginationBar, paginateClient } from '../components/UiKit'
 import {
   VinaEmptyState,
@@ -101,7 +101,6 @@ export function SubscriptionScheduleModal({ open, initial, partners, plans, cost
 
   useEffect(() => {
     if (!open) return
-    const todayIso = new Date().toISOString().slice(0, 10)
     if (initial) {
       setForm({
         id: initial.id,
@@ -117,8 +116,8 @@ export function SubscriptionScheduleModal({ open, initial, partners, plans, cost
         paymentMethod: initial.paymentMethod || 'BankTransfer',
         costCenterId: initial.costCenterId ? String(initial.costCenterId) : '',
         autoIssue: initial.autoIssue !== false,
-        startDate: initial.startDate ? String(initial.startDate).slice(0, 10) : todayIso,
-        nextRunDate: initial.nextRunDate ? String(initial.nextRunDate).slice(0, 10) : todayIso,
+        startDate: initial.startDate ? String(initial.startDate).slice(0, 10) : todayIso(),
+        nextRunDate: initial.nextRunDate ? String(initial.nextRunDate).slice(0, 10) : todayIso(),
         endDate: initial.endDate ? String(initial.endDate).slice(0, 10) : '',
         notes: initial.notes || '',
       })
@@ -133,13 +132,13 @@ export function SubscriptionScheduleModal({ open, initial, partners, plans, cost
         frequency: firstPlan?.billingCycle || 'Monthly',
         intervalCount: 1,
         dayOfMonth: 5,
-        subtotal: firstPlan ? Number(firstPlan.unitPrice) : 12000000,
+        subtotal: firstPlan ? Number(firstPlan.unitPrice) : '',
         vatRate: firstPlan ? Number(firstPlan.vatRate) : 10,
         paymentMethod: 'BankTransfer',
         costCenterId: '',
         autoIssue: true,
-        startDate: todayIso,
-        nextRunDate: todayIso,
+        startDate: todayIso(),
+        nextRunDate: todayIso(),
         endDate: '',
         notes: '',
       })
@@ -330,7 +329,7 @@ export function RecurringInvoicesPage() {
   const [pauseTarget, setPauseTarget] = useState(null)
   const [pauseReason, setPauseReason] = useState('')
   const [planModalOpen, setPlanModalOpen] = useState(false)
-  const [planForm, setPlanForm] = useState({ planCode: '', planName: '', billingCycle: 'Monthly', unitPrice: 15000000, vatRate: 10, description: '' })
+  const [planForm, setPlanForm] = useState({ planCode: '', planName: '', billingCycle: 'Monthly', unitPrice: '', vatRate: 10, description: '' })
 
   const flash = useCallback((ok, text) => {
     setMsg({ ok, text })
@@ -361,8 +360,8 @@ export function RecurringInvoicesPage() {
 
   useEffect(() => {
     Promise.all([
-      api.partners({ page: 1, pageSize: 50 }).then((r) => setPartners(r.data?.items || [])).catch((err) => console.warn('[MiniAccounting]', err?.message || err)),
-      api.costCenters({ page: 1, pageSize: 50 }).then((r) => setCostCenters(r.data?.items || [])).catch((err) => console.warn('[MiniAccounting]', err?.message || err)),
+      api.partners({ page: 1, pageSize: 500 }).then((r) => setPartners(r.data?.items || [])).catch((err) => console.warn('[MiniAccounting]', err?.message || err)),
+      api.costCenters({ page: 1, pageSize: 500 }).then((r) => setCostCenters(r.data?.items || [])).catch((err) => console.warn('[MiniAccounting]', err?.message || err)),
     ])
   }, [])
 
@@ -441,7 +440,7 @@ export function RecurringInvoicesPage() {
         description: planForm.description.trim(),
       })
       setPlanModalOpen(false)
-      setPlanForm({ planCode: '', planName: '', billingCycle: 'Monthly', unitPrice: 15000000, vatRate: 10, description: '' })
+      setPlanForm({ planCode: '', planName: '', billingCycle: 'Monthly', unitPrice: '', vatRate: 10, description: '' })
       flash(true, `Đã tạo gói dịch vụ ${r.data?.planCode} — ${r.data?.planName}.`)
       await loadAll()
     } catch (ex) {
