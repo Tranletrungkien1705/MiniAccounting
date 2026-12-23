@@ -170,6 +170,7 @@ export function DashboardPage({ onOpenEntry, onDownload, onOpenXml }) {
   const aging = ar ? BUCKETS.map(([key, name, color]) => ({ name, color, value: (ar.partners || []).reduce((s, p) => s + (p[key] || 0), 0) })) : []
   const agingMax = Math.max(1, ...aging.map(a => a.value))
   const loss = income?.netProfit < 0
+  const profit = Math.abs(income?.netProfit || 0).toLocaleString('vi-VN')
 
   return (
     <div className="so" data-dash="tap-chi">
@@ -183,7 +184,7 @@ export function DashboardPage({ onOpenEntry, onDownload, onOpenXml }) {
         <div className="so-lead">
           <h2>{loss ? 'Đang lỗ' : 'Lãi sau thuế'}</h2>
           <Part {...part('income')} height={132}>
-            <p className={`so-number${loss ? ' is-loss' : ''}`}>{Math.abs(income?.netProfit || 0).toLocaleString('vi-VN')}<sup>đ</sup></p>
+            <p className={`so-number${loss ? ' is-loss' : ''}`} style={{ '--len': profit.length + 1 }}>{profit}<sup>đ</sup></p>
           </Part>
         </div>
         <VinaScene className="so-scene" label="Các nhóm tài khoản trên sổ cái" load={() => import('../scene/ledger.js')} data={scene}

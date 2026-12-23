@@ -87,11 +87,11 @@ export function build({ scene, key, redraw }) {
     const top = new Mesh(new CylinderGeometry(TR * 0.89, TR * 0.86, 0.05, 36), new MeshPhysicalMaterial({ roughness: 0.08, clearcoat: 1 })); g.add(top);
     const outer = new Mesh(shell, glass); outer.renderOrder = 2; g.add(outer); const line = new Mesh(scale, new MeshStandardMaterial({ color: '#fffbe9', transparent: true, opacity: 0.8 })); line.position.z = TR * 0.88; g.add(line);
     const collar = solid(new TorusGeometry(TR + 0.06, 0.07, 12, 40).rotateX(Math.PI / 2), brass, g); collar.position.y = 0.92;
-    const tag = card(1.62, 0.74, null, { px: 150, roughness: 0.85 }); tag.position.set(0, 0.36, 1.03); g.add(tag); const drops = Array.from({ length: 5 }, () => { const b = new Mesh(new SphereGeometry(0.035 + rnd() * 0.03, 10, 8), new MeshStandardMaterial({ color: '#ffffff', transparent: true, opacity: 0.5, roughness: 0.1 })); g.add(b); return { b, x: (rnd() - 0.5) * 0.6, z: 0.3 + rnd() * 0.14, s: 0.2 + rnd() * 0.25, o: rnd() * 9 }; });
+    const tag = card(1.84, 1.06, null, { px: 180, roughness: 0.85 }); tag.position.set(0, 0.24, 1.03); g.add(tag); const drops = Array.from({ length: 5 }, () => { const b = new Mesh(new SphereGeometry(0.035 + rnd() * 0.03, 10, 8), new MeshStandardMaterial({ color: '#ffffff', transparent: true, opacity: 0.5, roughness: 0.1 })); g.add(b); return { b, x: (rnd() - 0.5) * 0.6, z: 0.3 + rnd() * 0.14, s: 0.2 + rnd() * 0.25, o: rnd() * 9 }; });
     return { g, ink, body, top, tag, drops, want: 0.04, now: 0.04, lift: 0 };
   });
   const paintTag = (s, it) => s.tag.redraw((g, w, h) => {
-    g.fillStyle = '#fbf4e2'; g.fillRect(0, 0, w, h); g.strokeStyle = it.color; g.lineWidth = 0.03; g.strokeRect(0.05, 0.05, w - 0.1, h - 0.1); g.textAlign = 'center'; g.fillStyle = '#2b2a22'; fit(g, it.label, w / 2, 0.3, w - 0.2, 0.21, 'Be Vietnam Pro', 500); g.fillStyle = it.color; fit(g, it.short, w / 2, 0.6, w - 0.2, 0.29, FONT, 700);
+    g.fillStyle = '#fbf4e2'; g.fillRect(0, 0, w, h); g.strokeStyle = it.color; g.lineWidth = 0.03; g.strokeRect(0.05, 0.05, w - 0.1, h - 0.1); g.textAlign = 'center'; g.fillStyle = '#2b2a22'; fit(g, it.label, w / 2, 0.42, w - 0.16, 0.31, 'Be Vietnam Pro', 700); g.fillStyle = it.color; fit(g, it.short, w / 2, 0.86, w - 0.16, 0.42, FONT, 700);
   });
 
   // abacus: 1 upper and 4 lower beads per rod
@@ -114,14 +114,14 @@ export function build({ scene, key, redraw }) {
     eye: [0.2, 6.4, 21.4], look: [0.1, 2.75, 0], fov: 31, aspect: 1.62, sway: 1.7, hot: tubes.map((s) => s.g),
     setData(d) {
       items = (d?.tubes || []).slice(0, MOST); const max = Math.max(1, ...items.map((x) => Math.abs(x.value))); total = Math.min(10 ** RODS - 1, Math.abs(Math.round(d?.digits || 0))); since = -1; const gap = 1.9; const n = items.length;
-      if (shelf) { rack.remove(shelf); shelf.geometry.dispose(); shelf = null; } if (n) shelf = solid(new RoundedBoxGeometry(n * gap + 0.25, 0.76, 2, 4, 0.12).translate(0, 0.38, 0), cherry, rack);
-      tubes.forEach((s, i) => { s.g.visible = i < n; if (i >= n) return; s.g.position.x = (i - (n - 1) / 2) * gap; s.g.position.y = 0.06; s.want = Math.max(0.03, (Math.abs(items[i].value) / max) * (TH - 0.55)); s.ink.color.set(items[i].color); s.top.material.color.set(items[i].color).lerp(shade.set('#ffffff'), 0.12); });
+      if (shelf) { rack.remove(shelf); shelf.geometry.dispose(); shelf = null; } if (n) shelf = solid(new RoundedBoxGeometry(n * gap + 0.25, 1.1, 2, 4, 0.12).translate(0, 0.55, 0), cherry, rack);
+      tubes.forEach((s, i) => { s.g.visible = i < n; if (i >= n) return; s.g.position.x = (i - (n - 1) / 2) * gap; s.g.position.y = 0.32; s.want = Math.max(0.03, (Math.abs(items[i].value) / max) * (TH - 0.55)); s.ink.color.set(items[i].color); s.top.material.color.set(items[i].color).lerp(shade.set('#ffffff'), 0.12); });
       refresh();
     },
     update(t, dt, { open, mouse, ground, live }) {
       const e = (r) => 1 - Math.pow(1 - r, dt); turning.forEach((s) => turn(s, t));
       tubes.forEach((s, i) => {
-        if (!s.g.visible) return; s.now += (s.want - s.now) * e(0.035); s.lift += ((open === i ? 1 : 0) - s.lift) * e(0.13); s.g.position.y = 0.06 + s.lift * 0.42; s.g.rotation.z = Math.sin(t * 2.2 + i) * 0.02 * s.lift;
+        if (!s.g.visible) return; s.now += (s.want - s.now) * e(0.035); s.lift += ((open === i ? 1 : 0) - s.lift) * e(0.13); s.g.position.y = 0.32 + s.lift * 0.42; s.g.rotation.z = Math.sin(t * 2.2 + i) * 0.02 * s.lift;
         const level = s.now + Math.sin(t * 1.5 + i * 1.3) * 0.02; s.body.scale.y = level; s.top.position.y = 0.2 + level; s.top.rotation.x = Math.sin(t * 1.9 + i) * 0.035 + mouse.y * 0.05; s.top.rotation.z = Math.cos(t * 1.6 + i) * 0.035 - mouse.x * 0.06; s.ink.emissive.copy(s.ink.color); s.ink.emissiveIntensity = 0.02 + s.lift * 0.5;
         for (const d of s.drops) { const k = ((t * d.s + d.o) % 1); d.b.visible = level > 0.3; d.b.position.set(d.x, 0.25 + k * level, Math.sqrt(Math.max(0, 0.2 - d.x * d.x))); }
       });
