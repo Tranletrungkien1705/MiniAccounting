@@ -207,6 +207,7 @@ app.Use(async (ctx, next) =>
     await next();
 });
 app.UseAuthorization();
+app.Use(MiniAccounting.Services.AccountGate.InvokeAsync);
 
 app.Use(async (ctx, next) =>
 {
