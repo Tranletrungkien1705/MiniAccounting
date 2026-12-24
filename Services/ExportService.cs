@@ -917,7 +917,8 @@ public sealed class ExportService : IExportService
             subtitle,
             $"Xuất lúc: {DateTime.Now:dd/MM/yyyy HH:mm}",
             "MiniAccounting Enterprise · PdfSharpCore 1.3.65",
-            landscape: headers.Length > 6);
+            landscape: headers.Length > 6,
+            size: LowMemPdfWriter.SizeFor(headers.Length));
 
         var weights = Enumerable.Repeat(1.0, headers.Length).ToArray();
         var mappedRows = rows.Select(r => (IReadOnlyList<string>)r).ToList();

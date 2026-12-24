@@ -11,6 +11,15 @@ namespace MiniAccounting.Tests;
 public sealed class DunningChaseTests
 {
     [Fact]
+    public async Task KhoaMau_ConTrongDb_BiTuChoiNgoaiDevelopment()
+    {
+        await using var host = await DunningApiHost.StartAsync("Production");
+        using var http = new HttpClient { BaseAddress = host.BaseAddress };
+        http.DefaultRequestHeaders.Add("X-Api-Key", TenantContext.DefaultApiKey);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await http.GetAsync("/api/v1/dunning-chase")).StatusCode);
+    }
+
+    [Fact]
     public async Task DunningChase_MultiStageEscalation_And_VietQr_WorksEndToEnd()
     {
         await using var host = await DunningApiHost.StartAsync();
@@ -109,7 +118,7 @@ public sealed class DunningChaseTests
             BaseAddress = baseAddress;
         }
 
-        public static async Task<DunningApiHost> StartAsync()
+        public static async Task<DunningApiHost> StartAsync(string environment = "Development")
         {
             var listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start();
@@ -129,6 +138,8 @@ public sealed class DunningChaseTests
                 CreateNoWindow = true
             };
             psi.Environment["PORT"] = port.ToString();
+            psi.Environment["ASPNETCORE_ENVIRONMENT"] = environment; // khóa mẫu chỉ dùng được ở Development
+            psi.Environment["DEFAULT_ORG_API_KEY"] = TenantContext.DefaultApiKey;
             psi.Environment["CONNECTION_STRING"] = $"Data Source={dbPath}";
             psi.Environment["REDIS_URL"] = "";
             if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("SSO_AUTHORITY")))

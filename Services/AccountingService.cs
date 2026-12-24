@@ -1693,9 +1693,7 @@ public class AccountingService : IAccountingService
             Action = action,
             EntityType = entityType,
             EntityId = entityId,
-            Actor = tenant.UserName is { } who && who != actor
-                ? $"{(string.IsNullOrWhiteSpace(actor) ? "system" : actor.Trim())} ({who})"
-                : string.IsNullOrWhiteSpace(actor) ? "system" : actor.Trim(),
+            Actor = string.IsNullOrWhiteSpace(actor) ? "system" : actor.Trim(),
             Details = details,
             CreatedAt = DateTime.Now
         });

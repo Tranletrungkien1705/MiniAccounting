@@ -513,6 +513,13 @@ public sealed class RecurringBillingService(AppDbContext db, IAccountingService 
 
         // Tạo HĐ và ghi sổ phải cùng thành công: kỳ bị khóa mà chỉ lỗi ở bước ghi sổ sẽ để lại một HĐ nháp mỗi vòng chạy.
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // Nhận kỳ trước: nút bấm tay và tác vụ nền cùng lúc thì chỉ một bên lập được hóa đơn.
+        var nextDate = ComputeNextRunDate(billingDate, sch.Frequency, sch.IntervalCount, sch.DayOfMonth);
+        var claimed = await db.RecurringSchedules
+            .Where(s => s.Id == sch.Id && s.NextRunDate == sch.NextRunDate)
+            .ExecuteUpdateAsync(u => u.SetProperty(s => s.NextRunDate, nextDate), ct);
+        if (claimed == 0)
+            throw new InvalidOperationException("Lịch này vừa được phát hành, hãy tải lại.");
         var invCount = await db.ArApInvoices.CountAsync(ct) + 1;
         var candidateInvNo = $"HD-REC-{billingDate:yyMM}-{invCount:D4}";
         while (await db.ArApInvoices.AnyAsync(i => i.InvoiceNo == candidateInvNo, ct))
@@ -594,7 +601,6 @@ public sealed class RecurringBillingService(AppDbContext db, IAccountingService 
         };
         db.RecurringRunHistories.Add(hist);
 
-        var nextDate = ComputeNextRunDate(billingDate, sch.Frequency, sch.IntervalCount, sch.DayOfMonth);
         sch.LastRunDate = billingDate;
         sch.LastInvoiceId = createdInv.Id;
         sch.LastInvoiceNo = createdInv.InvoiceNo;
@@ -851,6 +857,8 @@ public sealed class AutoRenewalWorker(
     {
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        // Hai tiến trình cùng chạy lúc deploy: tiến trình sau đợi rồi mới xét, để không làm trùng.
+        await using var one = await VinaCore.Core.Data.VinaSafeMigrator.LockStartupAsync(db.Database.GetConnectionString()!, "miniaccounting-recurring", ct);
         var orgIds = await db.Orgs.AsNoTracking().Select(o => o.Id).ToListAsync(ct);
         var generated = 0;
 

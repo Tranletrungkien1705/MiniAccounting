@@ -12,6 +12,19 @@ namespace MiniAccounting.Tests;
 
 public sealed class DomainWorkflowE2ETests
 {
+    [Theory]
+    [InlineData("https://miniaccounting-ezw7.onrender.com", true)]
+    [InlineData("https://trang-la.onrender.com", false)]
+    public async Task Cors_with_cookie_accepts_only_the_app_itself(string origin, bool ok)
+    {
+        await using var host = await AccountingApiHost.StartAsync();
+        using var http = new HttpClient { BaseAddress = host.BaseAddress };
+        using var req = new HttpRequestMessage(HttpMethod.Get, "/healthz");
+        req.Headers.Add("Origin", origin);
+        using var res = await http.SendAsync(req);
+        Assert.Equal(ok, res.Headers.Contains("Access-Control-Allow-Origin"));
+    }
+
     [Fact]
     public async Task AccountingWorkflow_DraftToGlPosting_TrialBalance_PeriodClose_And_Exports_E2E()
     {
@@ -232,6 +245,7 @@ public sealed class DomainWorkflowE2ETests
                 CreateNoWindow = true
             };
             psi.Environment["PORT"] = port.ToString();
+            psi.Environment["ASPNETCORE_ENVIRONMENT"] = "Development"; // khóa mẫu chỉ dùng được ở Development
             psi.Environment["CONNECTION_STRING"] = $"Data Source={dbPath}";
             psi.Environment["REDIS_URL"] = "";
             if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("SSO_AUTHORITY")))

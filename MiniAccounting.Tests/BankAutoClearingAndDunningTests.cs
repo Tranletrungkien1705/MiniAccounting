@@ -256,6 +256,7 @@ public class BankAutoClearingAndDunningTests
                 CreateNoWindow = true
             };
             psi.Environment["PORT"] = port.ToString();
+            psi.Environment["ASPNETCORE_ENVIRONMENT"] = "Development"; // khóa mẫu chỉ dùng được ở Development
             psi.Environment["CONNECTION_STRING"] = $"Data Source={dbPath}";
             psi.Environment["REDIS_URL"] = "";
             psi.Environment["SSO_AUTHORITY"] = "https://minisso-pw2f.onrender.com";

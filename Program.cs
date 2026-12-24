@@ -107,13 +107,9 @@ builder.Services.AddAuthorization(o =>
     o.FallbackPolicy = securedPolicy;
 });
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
-    .SetIsOriginAllowed(origin =>
-    {
-        if (!Uri.TryCreate(origin, UriKind.Absolute, out var u)) return false;
-        return u.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
-            || u.Host.Equals("127.0.0.1")
-            || u.Host.EndsWith(".onrender.com", StringComparison.OrdinalIgnoreCase);
-    })
+    // Có gửi cookie nên chỉ nhận đúng trang của app; máy lập trình chỉ khi không phải Production.
+    .SetIsOriginAllowed(origin => origin == "https://miniaccounting-ezw7.onrender.com"
+        || (!builder.Environment.IsProduction() && Uri.TryCreate(origin, UriKind.Absolute, out var u) && (u.Host is "localhost" or "127.0.0.1")))
     .AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
 builder.Services.AddSingleton<IVinaCopilotTool, CheckAccountBalanceTool>();
 builder.Services.AddSingleton<IVinaCopilotTool, GetFinancialKpiSummaryTool>();
@@ -123,6 +119,7 @@ builder.Services.AddVinaCorePlatform(opts =>
 {
     opts.ConnectionString = DbUtil.IsPostgres(conn) ? DbUtil.ToNpgsql(conn) : conn;
     opts.SystemCode = "MiniAccounting";
+    opts.ReadOnlyPostPaths = ["/api/v1/export/table.xlsx", "/api/v1/export/table.pdf"]; // chỉ tính và xuất, không ghi dữ liệu
     opts.GeminiModel = Environment.GetEnvironmentVariable("GEMINI_MODEL") ?? VinaGeminiOpenAiClient.DefaultGeminiModel;
     opts.ResolveActor = AccountingCopilotHelper.ResolveActor;
     opts.Persona = new VinaCopilotPersona(
@@ -154,6 +151,7 @@ if (DbUtil.IsPostgres(conn))
     {
         try
         {
+            await using var startupLock = await VinaCore.Core.Data.VinaSafeMigrator.LockStartupAsync(conn, "miniaccounting");
             using var scope = app.Services.CreateScope();
             await Seeder.SeedAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>());
         }
@@ -187,7 +185,10 @@ app.Use(async (ctx, next) =>
     {
         using var lookup = app.Services.CreateScope();
         var ldb = lookup.ServiceProvider.GetRequiredService<AppDbContext>();
-        var org = await ldb.Orgs.AsNoTracking().FirstOrDefaultAsync(o => o.ApiKey == key);
+        // Khóa mẫu nằm trong mã nguồn công khai: ngoài Development từ chối, kể cả khi còn trong DB.
+        var org = !app.Environment.IsDevelopment() && string.Equals(key.Trim(), TenantContext.DefaultApiKey, StringComparison.OrdinalIgnoreCase)
+            ? null
+            : await ldb.Orgs.AsNoTracking().FirstOrDefaultAsync(o => o.ApiKey == key);
         if (org != null)
         {
             ctx.RequestServices.GetRequiredService<ITenantContext>().OrgId = org.Id;

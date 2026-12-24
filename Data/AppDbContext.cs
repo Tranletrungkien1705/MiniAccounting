@@ -6,9 +6,10 @@ namespace MiniAccounting.Data;
 public class AppDbContext : DbContext
 {
     private readonly Guid _orgId;
+    private readonly ITenantContext _tenant;
 
     public AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext tenant) : base(options)
-        => _orgId = tenant.OrgId;
+        => (_orgId, _tenant) = (tenant.OrgId, tenant);
 
     public DbSet<Org> Orgs => Set<Org>();
     public DbSet<Account> Accounts => Set<Account>();
@@ -334,6 +335,11 @@ public class AppDbContext : DbContext
 
     private void StampOrg()
     {
+        // Nhật ký luôn kèm tài khoản đăng nhập thật bên cạnh vai người dùng tự chọn trên màn hình.
+        if (_tenant.UserName is { } who)
+            foreach (var log in ChangeTracker.Entries<AuditLog>())
+                if (log.State == EntityState.Added && !log.Entity.Actor.Contains(who))
+                    log.Entity.Actor = string.IsNullOrWhiteSpace(log.Entity.Actor) ? who : $"{log.Entity.Actor} ({who})";
         foreach (var e in ChangeTracker.Entries<IOrgOwned>())
             if (e.State == EntityState.Added) e.Entity.OrgId = _orgId;   // không nhận mã tổ chức từ thân yêu cầu
             else if (e.State == EntityState.Modified && e.Property(x => x.OrgId).IsModified) e.Entity.OrgId = e.Property(x => x.OrgId).OriginalValue;

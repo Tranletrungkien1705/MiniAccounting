@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 
 const PHASE_META = {
   input:   { label: 'Đầu vào',          accent: '#2563eb', soft: '#eff6ff', border: '#bfdbfe' },
-  process: { label: 'Xử lý nghiệp vụ',  accent: '#00703c', soft: '#ecfdf5', border: '#a7f3d0' },
+  process: { label: 'Xử lý nghiệp vụ',  accent: 'var(--vc-brand)', soft: 'var(--vc-brand-soft)', border: 'var(--vc-brand-border)' },
   approve: { label: 'Phê duyệt',        accent: '#d97706', soft: '#fffbeb', border: '#fde68a' },
   finance: { label: 'Tài chính',        accent: '#059669', soft: '#ecfdf5', border: '#a7f3d0' },
   done:    { label: 'Hoàn tất & Báo cáo', accent: '#0f766e', soft: '#f0fdfa', border: '#99f6e4' },

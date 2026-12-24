@@ -69,7 +69,7 @@ html body .vsky-main .vc-subbar { padding: 10px 20px !important; background: tra
   .so .so-table td:nth-child(3), .so .so-table td:nth-child(5) { justify-self: end; }
 }
 html body :is(.vsky-topbar, .vsky-shell) { --vsky-brand: #044e3e; --vsky-brand-hover: #033a2e; }
-html body :is(.vsky-brand-mark, .vc-copilot-fab) { background: #044e3e !important; }
+html body .vc-copilot-fab { background: #044e3e !important; }
 /* Điện thoại: chừa chỗ cho nút mở menu, thanh trên từng đẩy nó ra khỏi màn hình */
 @media (max-width: 560px) {
   html body .vsky-topbar-left { flex: 0 0 auto; overflow: visible; }

@@ -28,6 +28,22 @@ public class DunningAndRecurringTests
     }
 
     [Fact]
+    public async Task RunNow_on_a_schedule_already_billed_elsewhere_creates_nothing()
+    {
+        var (db, _, _, rec, conn) = await NewHarness();
+        using var _conn = conn;
+        var id = await db.RecurringSchedules.Where(s => s.Status == "Active").Select(s => s.Id).FirstAsync();
+        await using var late = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(conn).Options, new TenantContext { OrgId = TenantContext.DefaultOrgId });
+        await late.RecurringSchedules.FirstAsync(s => s.Id == id); // đọc trước khi nơi khác phát hành
+        Assert.False((await rec.GenerateRecurringRunAsync(id, "Manual", "a")).Skipped);
+        var before = (await db.ArApInvoices.CountAsync(), await db.JournalEntries.CountAsync());
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => new RecurringBillingService(late, new AccountingService(late)).GenerateRecurringRunAsync(id, "Manual", "b"));
+        Assert.Equal("Lịch này vừa được phát hành, hãy tải lại.", ex.Message);
+        Assert.Equal(before, (await db.ArApInvoices.CountAsync(), await db.JournalEntries.CountAsync()));
+    }
+
+    [Fact]
     public void LateFeeCalculator_AppliesGracePeriod_DailyRate_And_MaxCap()
     {
         var zeroInGrace = LateFeeCalculator.Calculate(100_000_000m, daysOverdue: 3, gracePeriodDays: 3, dailyRatePct: 0.05m, maxCapPct: 10m);
@@ -290,6 +306,7 @@ public class DunningAndRecurringTests
                 CreateNoWindow = true
             };
             psi.Environment["PORT"] = port.ToString();
+            psi.Environment["ASPNETCORE_ENVIRONMENT"] = "Development"; // khóa mẫu chỉ dùng được ở Development
             psi.Environment["CONNECTION_STRING"] = $"Data Source={dbPath}";
             psi.Environment["REDIS_URL"] = "";
             psi.Environment["SSO_AUTHORITY"] = "https://minisso-pw2f.onrender.com";

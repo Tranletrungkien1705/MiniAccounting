@@ -11,12 +11,12 @@ public static class Seeder
     internal static bool DemoSeedAllowed() =>
         !IsProduction() || Environment.GetEnvironmentVariable("SEED_DEMO_DATA") == "1";
 
-    /// <summary>Khóa API org mặc định: lấy từ DEFAULT_ORG_API_KEY; production không dùng khóa demo cố định (sinh ngẫu nhiên).</summary>
+    /// <summary>Khóa API org mặc định: lấy từ DEFAULT_ORG_API_KEY; khóa mẫu chỉ dùng ở Development, nơi khác sinh ngẫu nhiên.</summary>
     private static string ResolveDefaultApiKey()
     {
         var fromEnv = Environment.GetEnvironmentVariable("DEFAULT_ORG_API_KEY");
         if (!string.IsNullOrWhiteSpace(fromEnv)) return fromEnv.Trim();
-        return IsProduction() && Environment.GetEnvironmentVariable("SEED_DEMO_DATA") != "1"
+        return !string.Equals(Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"), "Development", StringComparison.OrdinalIgnoreCase)
             ? Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24)).ToLowerInvariant()
             : TenantContext.DefaultApiKey;
     }

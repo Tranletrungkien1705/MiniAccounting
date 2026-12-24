@@ -47,18 +47,17 @@ public sealed class CopilotAndConsentTests
         });
         Assert.Equal(HttpStatusCode.OK, okResp.StatusCode);
 
-        var latestResp = await http.GetAsync("/api/v1/consent/me?userId=acc-01");
-        Assert.Equal(HttpStatusCode.OK, latestResp.StatusCode);
-        var latest = await latestResp.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.True(latest.GetProperty("hasAcceptedTier1").GetBoolean());
-        Assert.True(latest.GetProperty("latestRecord").GetProperty("consentProfileAndLogin").GetBoolean());
+        // Khách không đọc được bản ghi của người khác; chính chủ đọc lại được: xem VinaConsentAccessTests.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await http.GetAsync("/api/v1/consent/me?userId=acc-01")).StatusCode);
     }
 
     [Fact]
     public async Task AccountingCopilot_ExecutesRealDbTools_ConfirmCard_AndEnforcesRbac()
     {
-        await using var host = await AccountingApiHost.StartAsync();
+        using var sso = new TestSso();
+        await using var host = await AccountingApiHost.StartAsync(sso.BaseUrl);
         using var http = new HttpClient { BaseAddress = host.BaseAddress };
+        http.DefaultRequestHeaders.Authorization = new("Bearer", sso.Token("ketoan", "ChiefAccountant"));
 
         var metaResp = await http.GetAsync("/api/v1/copilot/meta");
         Assert.Equal(HttpStatusCode.OK, metaResp.StatusCode);
@@ -96,7 +95,8 @@ public sealed class CopilotAndConsentTests
         Assert.Equal(9, periodJson.GetProperty("table").GetProperty("rows").GetArrayLength());
 
         // Anonymous business API MUST be blocked with 401
-        var anonDashResp = await http.GetAsync("/api/v1/dashboard");
+        using var anon = new HttpClient { BaseAddress = host.BaseAddress };
+        var anonDashResp = await anon.GetAsync("/api/v1/dashboard");
         Assert.Equal(HttpStatusCode.Unauthorized, anonDashResp.StatusCode);
 
         using var authHttp = new HttpClient { BaseAddress = host.BaseAddress };
@@ -126,17 +126,38 @@ public sealed class CopilotAndConsentTests
         var afterDash = await authHttp.GetFromJsonAsync<JsonElement>("/api/v1/dashboard");
         Assert.Equal(entriesBefore + 1, afterDash.GetProperty("entries").GetInt32());
 
-        // RBAC enforcement: Guest role denied with 401/403 + blockedByRbac=true
-        using var rbacReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/copilot/chat")
+        // Tên người làm do trình duyệt gửi không thay được tài khoản thật trong nhật ký.
+        var logged = await http.PostAsJsonAsync("/api/v1/entries/draft", new
         {
-            Content = JsonContent.Create(new { message = "Lập bút toán nháp Nợ TK 642 Có TK 111 số tiền 2 triệu" })
-        };
-        rbacReq.Headers.Add("X-Copilot-Role", "Guest");
-        var rbacResp = await http.SendAsync(rbacReq);
-        Assert.True(rbacResp.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden,
-            $"Expected 401 or 403 for Guest role, got {rbacResp.StatusCode}");
-        var rbacJson = await rbacResp.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.True(rbacJson.GetProperty("blockedByRbac").GetBoolean());
+            date = DateTime.Today, description = "Nháp kiểm nhật ký", createdBy = "director",
+            lines = new object[] { new { accountCode = "642", debit = 1000m, credit = 0m }, new { accountCode = "111", debit = 0m, credit = 1000m } }
+        });
+        Assert.Equal(HttpStatusCode.OK, logged.StatusCode);
+        var loggedId = (await logged.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
+        var loggedDetail = await http.GetFromJsonAsync<JsonElement>($"/api/v1/entries/{loggedId}");
+        Assert.Contains("ketoan@x.vn", loggedDetail.GetProperty("audits")[0].GetProperty("actor").GetString());
+
+        // Khách hỏi số liệu hay ra lệnh ghi đều bị từ chối trên mọi đường của trợ lý, kể cả khi tự khai vai trong header.
+        using var guest = new HttpClient { BaseAddress = host.BaseAddress };
+        foreach (var asked in new string?[] { null, "Guest", "Admin,ChiefAccountant" })
+        {
+            guest.DefaultRequestHeaders.Remove("X-Copilot-Role");
+            if (asked is not null) guest.DefaultRequestHeaders.Add("X-Copilot-Role", asked);
+            foreach (var message in new[] { "Kiểm tra số dư tài khoản 111 112 131 331 511", "Lập bút toán nháp Nợ TK 642 Có TK 111 số tiền 2 triệu" })
+            {
+                var denied = await guest.PostAsJsonAsync("/api/v1/copilot/chat", new { message, role = "Admin" });
+                Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+                var body = await denied.Content.ReadFromJsonAsync<JsonElement>();
+                Assert.True(body.GetProperty("blockedByRbac").GetBoolean());
+                Assert.False(body.TryGetProperty("table", out var table) && table.ValueKind == JsonValueKind.Object);
+            }
+            foreach (var path in new[] { "history", "audit", "apis" })
+                Assert.Equal(HttpStatusCode.Unauthorized, (await guest.GetAsync("/api/v1/copilot/" + path)).StatusCode);
+            foreach (var path in new[] { "confirm/", "cancel/" })
+                Assert.Equal(HttpStatusCode.Unauthorized, (await guest.PostAsync("/api/v1/copilot/" + path + actionId, null)).StatusCode);
+            var guestMeta = await guest.GetFromJsonAsync<JsonElement>("/api/v1/copilot/meta");
+            Assert.Equal(0, guestMeta.GetProperty("allowedTools").GetArrayLength());
+        }
     }
 
     private sealed class AccountingApiHost : IAsyncDisposable
@@ -152,7 +173,7 @@ public sealed class CopilotAndConsentTests
             BaseAddress = baseAddress;
         }
 
-        public static async Task<AccountingApiHost> StartAsync()
+        public static async Task<AccountingApiHost> StartAsync(string? sso = null)
         {
             var listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start();
@@ -172,9 +193,11 @@ public sealed class CopilotAndConsentTests
                 CreateNoWindow = true
             };
             psi.Environment["PORT"] = port.ToString();
+            psi.Environment["ASPNETCORE_ENVIRONMENT"] = "Development"; // khóa mẫu chỉ dùng được ở Development
             psi.Environment["CONNECTION_STRING"] = $"Data Source={dbPath}";
             psi.Environment["REDIS_URL"] = "";
-            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("SSO_AUTHORITY")))
+            if (sso is not null) psi.Environment["SSO_AUTHORITY"] = sso;
+            else if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("SSO_AUTHORITY")))
                 psi.Environment["SSO_AUTHORITY"] = "https://minisso-pw2f.onrender.com";
 
             var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start MiniAccounting host");
