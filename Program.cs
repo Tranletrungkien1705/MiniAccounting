@@ -208,6 +208,7 @@ app.Use(async (ctx, next) =>
 });
 app.UseAuthorization();
 app.Use(MiniAccounting.Services.AccountGate.InvokeAsync);
+app.Use(MiniAccounting.Services.SessionTenant.InvokeAsync);
 
 app.Use(async (ctx, next) =>
 {
